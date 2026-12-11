@@ -1,0 +1,23 @@
+Burger
+- Only needs 4 layers (buns, patty, cheese, sauce)
+- Cooking station has 4 slots for paptty
+
+Fried chicken & Fries
+- Will only needs to fry in fryers(A,B,C,D). 4 slots for fryer
+Coke
+- Fill it to coke machine. With 3 slots
+
+Player can now stack a maximum of 2 per food except coke. Same pairs of food can be carried like: player can grab 2 patties but not 1 patty + 1 bun. Also completed/cooked food like 2 burgers, 2 friedchickens to be served
+
+New Game Mechanics:
+- Cooked/completed food can now be thrown by the player by pressing 'space bar'. If the player holds 2 food and pressed space it will throw 1. This will add physical properties or collisions to foods and bounce hard against walls without passing through them. 
+- This mechanic allows the player to multitask faster.Coke where excluded to be thrown, but can carry 2 coke to be served.
+- Cooking materials will also detects its surrounding if a patty/fries/chicken where thrown away to them or collided and will automatically cook it. Also with the preparation area where you can throw buns, sauce, cheese and patty. If the foods missed the cooking materials it will have a 5 seconds timer to disappear.
+- Remove trash bin mechanics. Players can just throw away what they where holding. There should be no packaging now
+- They can also throw orders to customers table except coke. The table will also have collision detections orders to be served.
+- Box can't be thrown only Drop to floor when pressed 'space bar'. Display the contents of the box. The contents can't be thrown. Dropped box will have a timer of 20 seconds if not picked up will go back to its original place. There should be no more 'Unpacking' and 'Recycle Cardboard' area.
+
+This part is only for BURGER:
+Add a 3 preparate/plate area slots that combines the buns, patty, cheese and sauce to be prepared.
+
+REMEMBER: This is a huge changes in food process and cooking so you should also update the stock room for deliveries, restocking, etc. The structure or area is also modified. continue adding this updates.

@@ -8,6 +8,8 @@
 -- Model attributes:
 --   IsOpen (bool): current state (read it from other systems)
 --   Locked (bool): set true from gameplay code to keep a door shut
+--   RequestOpen (bool): set true from gameplay code to open it (Phase 4:
+--     Jabijabi opens doors in his way); cleared again once handled
 --
 -- Collision follows the rules: closed leaves collide, open leaves don't.
 
@@ -84,6 +86,12 @@ local function setupDoor(model: Model)
 		end
 	end
 	model:GetAttributeChangedSignal("Locked"):Connect(refreshPrompts)
+	model:GetAttributeChangedSignal("RequestOpen"):Connect(function()
+		if model:GetAttribute("RequestOpen") then
+			model:SetAttribute("RequestOpen", nil)
+			task.spawn(setOpen, true)
+		end
+	end)
 	refreshPrompts()
 end
 

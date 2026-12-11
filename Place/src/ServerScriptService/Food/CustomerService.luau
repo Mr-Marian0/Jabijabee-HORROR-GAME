@@ -516,6 +516,48 @@ end
 --------------------------------------------------------------------------
 -- Table interaction (validated here)
 --------------------------------------------------------------------------
+-- Records one delivered item for the table's waiting order: shows it on the
+-- table, gives feedback, and completes the order (cash / online, customer
+-- eats then leaves). Shared by the prompt and thrown food. True = accepted.
+local function deliverItem(t, itemId: string, player: Player?): boolean
+	local waitingOrder = if t.customer and t.customer.waiting then t.order else nil
+	if not waitingOrder then
+		return false
+	end
+	local ok, why, completed = OrderService.Deliver(waitingOrder, itemId)
+	if not ok then
+		if player then
+			FoodService.Feedback(player, why or "They don't want that.", "warn")
+		end
+		return false
+	end
+	showServed(t, itemId)
+	local req = CustomerConfig.Decode(waitingOrder.inst:GetAttribute("Required"))
+	local del = CustomerConfig.Decode(waitingOrder.inst:GetAttribute("Delivered"))
+	if player then
+		FoodService.Feedback(player, string.format("Table %d: %s served (%d/%d).", t.number, CustomerConfig.ShortName(itemId), del[itemId] or 0, req[itemId] or 0), "success")
+	end
+	if completed then
+		local rec = t.customer
+		rec.waiting = false
+		if waitingOrder.inst:GetAttribute("Payment") == "Cash" then
+			setCashVisual(t)
+			if player then
+				FoodService.Feedback(player, "Order complete. They left $" .. waitingOrder.inst:GetAttribute("Total") .. " cash on table " .. t.number .. ".", "success")
+			end
+		elseif player then
+			FoodService.Feedback(player, "Order complete. Paid online: $" .. waitingOrder.inst:GetAttribute("Total") .. ".", "success")
+		end
+		refreshTableGui(t)
+		task.delay(CustomerConfig.EatTime, function()
+			if customers[rec] then
+				leave(rec, "Happy")
+			end
+		end)
+	end
+	return true
+end
+
 local function onTablePrompt(t, player: Player)
 	local now = os.clock()
 	if (lastInteract[player] or 0) + CustomerConfig.InteractCooldown > now then
@@ -550,32 +592,33 @@ local function onTablePrompt(t, player: Player)
 		end
 		return
 	end
-	local ok, why, completed = OrderService.Deliver(waitingOrder, held)
-	if not ok then
-		FoodService.Feedback(player, why or "They don't want that.", "warn")
-		return -- the player keeps the item
+	-- One item per press (you may be carrying two).
+	if deliverItem(t, held, player) then
+		FoodService.TakeOne(player)
 	end
-	FoodService.SetHeldItem(player, nil)
-	showServed(t, held)
-	local req = CustomerConfig.Decode(waitingOrder.inst:GetAttribute("Required"))
-	local del = CustomerConfig.Decode(waitingOrder.inst:GetAttribute("Delivered"))
-	FoodService.Feedback(player, string.format("Table %d: %s served (%d/%d).", t.number, CustomerConfig.ShortName(held), del[held] or 0, req[held] or 0), "success")
-	if completed then
-		local rec = t.customer
-		rec.waiting = false
-		if waitingOrder.inst:GetAttribute("Payment") == "Cash" then
-			setCashVisual(t)
-			FoodService.Feedback(player, "Order complete. They left $" .. waitingOrder.inst:GetAttribute("Total") .. " cash on table " .. t.number .. ".", "success")
-		else
-			FoodService.Feedback(player, "Order complete. Paid online: $" .. waitingOrder.inst:GetAttribute("Total") .. ".", "success")
+end
+
+-- Update 1.1: food thrown onto a table (ThrowService). True = served.
+function CustomerService.CatchThrown(model: Model, itemId: string, player: Player?): boolean
+	local t
+	for _, rec in tables do
+		if rec.model == model then
+			t = rec
+			break
 		end
-		refreshTableGui(t)
-		task.delay(CustomerConfig.EatTime, function()
-			if customers[rec] then
-				leave(rec, "Happy")
-			end
-		end)
 	end
+	if not t then
+		return false
+	end
+	local waitingOrder = if t.customer and t.customer.waiting then t.order else nil
+	local action, _, reason = CustomerConfig.EvaluateTable(OrderService.Snapshot(waitingOrder), 0, itemId)
+	if action ~= "Deliver" or not waitingOrder then
+		if player and reason and waitingOrder then
+			FoodService.Feedback(player, "Table " .. t.number .. ": " .. reason, "warn")
+		end
+		return false
+	end
+	return deliverItem(t, itemId, player)
 end
 
 --------------------------------------------------------------------------
@@ -599,7 +642,7 @@ local function setupTables(restaurant: Instance)
 		local topY = top.Position.Y + 0.1
 		local topCF = CFrame.new(top.Position.X, topY, top.Position.Z)
 		-- Clear anything left from an earlier run.
-		for _, n in { "CustomerSeat", "PromptAnchor", "ServedFood", "CashPile", "TableGui" } do
+		for _, n in { "CustomerSeat", "PromptAnchor", "ServedFood", "CashPile", "TableGui", "CatchZone" } do
 			local old = model:FindFirstChild(n)
 			if old then
 				old:Destroy()
@@ -671,6 +714,19 @@ local function setupTables(restaurant: Instance)
 		local served = Instance.new("Folder")
 		served.Name = "ServedFood"
 		served.Parent = model
+		-- Update 1.1: thrown food landing on the table is served (ThrowService).
+		local zone = Instance.new("Part")
+		zone.Name = "CatchZone"
+		zone.Size = Vector3.new(4.4, 3, 4.4)
+		zone.CFrame = topCF * CFrame.new(0, 1.3, 0)
+		zone.Transparency = 1
+		zone.Anchored = true
+		zone.CanCollide = false
+		zone.CanTouch = false
+		zone.CanQuery = true
+		zone.CastShadow = false
+		zone.Parent = model
+		CollectionService:AddTag(zone, "FoodCatchZone")
 		model:SetAttribute("TableNumber", i)
 		model:SetAttribute("TableId", name)
 		model:SetAttribute("OrderId", 0)
@@ -765,7 +821,7 @@ function CustomerService.Start()
 	if game:GetService("RunService"):IsStudio() then
 		local hook = Instance.new("BindableFunction")
 		hook.Name = "CustomerDebug"
-		hook.OnInvoke = function(cmd, arg)
+		hook.OnInvoke = function(cmd, arg, count)
 			if cmd == "Spawn" then
 				return CustomerService.SpawnCustomer()
 			elseif cmd == "Patience" then
@@ -784,7 +840,7 @@ function CustomerService.Start()
 				-- puts a finished item in the first player's hands
 				local p = Players:GetPlayers()[1]
 				if p then
-					FoodService.SetHeldItem(p, arg)
+					FoodService.SetHeldItem(p, arg, count)
 				end
 				return p ~= nil
 			end

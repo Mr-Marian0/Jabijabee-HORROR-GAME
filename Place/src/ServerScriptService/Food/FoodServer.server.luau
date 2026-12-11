@@ -1,7 +1,7 @@
 -- FoodServer (Script)
 -- Location: ServerScriptService > Food > FoodServer
 -- Siblings: FoodService, StationService, InventoryService, DeliveryService,
---           ShiftService, OrderService, CustomerService
+--           ShiftService, OrderService, CustomerService, ThrowService
 --
 -- Starts the food system (Phase 1), the stockroom / delivery system (Phase 2)
 -- and customers, orders and the shift clock (Phase 3) on the server. Other
@@ -12,8 +12,10 @@ local StationService = require(script.Parent:WaitForChild("StationService"))
 local DeliveryService = require(script.Parent:WaitForChild("DeliveryService"))
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
 local ShiftService = require(script.Parent:WaitForChild("ShiftService"))
+local ThrowService = require(script.Parent:WaitForChild("ThrowService"))
 
 StationService.Start()
 DeliveryService.Start()
 CustomerService.Start()
-ShiftService.Start() -- Day 1 begins once a player is in
+ThrowService.Start()
+ShiftService.Start() -- Day 1 begins when a player presses PLAY and finishes the intro

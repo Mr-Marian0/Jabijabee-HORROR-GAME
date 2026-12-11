@@ -1,0 +1,16 @@
+PHASE 5
+
+Starting Scene, Dialogs, Motions, etc: 
+
+A black screen where text fades in and fades out (
+1. "You're hired as a Jobijobee night-shift crew member. Your job seems normal at first"
+2. "Prepare burgers and Chickenjoy"
+3. "Serve customers."
+4. "Refill supplies."
+5. "But there's one problem...."
+6. "Something is inside the restaurant" - This will not fade in it will just instantly show
+7. The game will now start
+8. Before the game start. It will highlight/point an arrow to the controls, icons, bars on what its purpose and for the last message, especially when the icon of jabijabee was detected "Don't let him approach!" - "Goodluck!"
+9. If the game finished successfully a message will show "Thank you for playing the DEMO!" then goes back to main menu.
+
+The background main menu will be black for now. Just place the buttons on the side.

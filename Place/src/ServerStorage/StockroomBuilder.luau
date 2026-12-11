@@ -11,10 +11,10 @@
 --     corridor (StockroomDoor, the old back exit) and from the janitor closet
 --     (ClosetStockroomDoor), so kitchen -> closet -> stockroom -> corridor ->
 --     kitchen is a loop.
---     Inside: four shelf units (one labelled slot per supply, tag
---     "StockShelfSlot"), the receiving area where deliveries appear (tag
---     "ReceivingArea"), the unpacking table (tag "UnpackTable") and the
---     cardboard recycler (tag "BoxRecycler").
+--     Inside: three shelf units (one labelled slot per supply, tag
+--     "StockShelfSlot") and the receiving area where deliveries appear (tag
+--     "ReceivingArea"). Update 1.1 removed the unpacking table and the
+--     cardboard recycler.
 --   * Two VISUAL-ONLY fire exits (dining north wall, stockroom east wall):
 --     closed, collidable, no prompt, no teleport.
 --   * Workspace.Restaurant.Exterior.ExteriorBoundary: perimeter walls with an
@@ -268,8 +268,7 @@ local SHELF_D = 2
 local UNITS = {
 	{ Shelf = "DryGoods", X = 64, Z = -30 },
 	{ Shelf = "ColdStorage", X = 66, Z = -19 },
-	{ Shelf = "Packaging", X = 64, Z = -8 },
-	{ Shelf = "Liquids", X = 66, Z = 3 },
+	{ Shelf = "Liquids", X = 66, Z = 3 }, -- Update 1.1: no packaging shelf
 }
 
 local function buildShelves(stockroom)
@@ -329,7 +328,7 @@ local function buildShelves(stockroom)
 end
 
 --------------------------------------------------------------------------
--- Receiving area (deliveries appear here), unpacking table, recycler
+-- Receiving area (deliveries appear here)
 --------------------------------------------------------------------------
 local RECEIVING_SLOTS = {
 	Vector3.new(77, FLOOR, 28.5),
@@ -370,74 +369,6 @@ local function buildReceiving(stockroom)
 	pl.Parent = light
 	CollectionService:AddTag(m, "ReceivingArea")
 	m.Parent = area
-end
-
-local function buildUnpacking(stockroom)
-	local area = folder(stockroom, "UnpackingArea")
-	local m = Instance.new("Model")
-	m.Name = "UnpackTable"
-	m.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	local x1, x2, z1, z2 = 81.5, 84.5, 3.5, 14.5
-	local topY = FLOOR + 3
-	box(m, "Top", x1, topY - 0.2, z1, x2, topY, z2, C.Board, Enum.Material.Metal)
-	for _, p in { { x1 + 0.2, z1 + 0.2 }, { x2 - 0.2, z1 + 0.2 }, { x1 + 0.2, z2 - 0.2 }, { x2 - 0.2, z2 - 0.2 } } do
-		box(m, "Leg", p[1] - 0.15, FLOOR, p[2] - 0.15, p[1] + 0.15, topY - 0.2, p[2] + 0.15, C.DarkSteel, Enum.Material.Metal)
-	end
-	box(m, "Shelf", x1 + 0.2, FLOOR + 0.6, z1 + 0.2, x2 - 0.2, FLOOR + 0.75, z2 - 0.2, C.DarkSteel, Enum.Material.Metal)
-	local anchor = part(m, "PromptPart", Vector3.new(0.4, 0.4, 0.4), CFrame.new(x1 - 0.3, topY + 0.6, (z1 + z2) / 2), C.DarkSteel, nil, { collide = false, query = false, transparency = 1, shadow = false })
-	local attach = Instance.new("Attachment")
-	attach.Name = "Interact"
-	attach.Parent = anchor
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "TablePrompt"
-	prompt.ObjectText = "Unpacking Table"
-	prompt.ActionText = "Unpacking Table"
-	prompt.MaxActivationDistance = 6.5
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = attach
-	local slots = part(m, "SlotAnchor", Vector3.new(0.2, 0.2, 0.2), CFrame.new(83, topY, 9), C.DarkSteel, nil, { collide = false, query = false, transparency = 1, shadow = false })
-	for i, z in { 5.4, 9, 12.6 } do
-		local a = Instance.new("Attachment")
-		a.Name = "Slot" .. i
-		a.Parent = slots
-		a.WorldCFrame = CFrame.new(83, topY, z)
-	end
-	sign(m, "Sign", CFrame.new(AX2 - 0.08, FLOOR + 6.5, 9), Vector3.new(0.1, 1, 6), "UNPACKING", C.DarkSteel, Color3.new(1, 1, 1), Enum.NormalId.Left)
-	m:SetAttribute("FreeSlots", 3)
-	CollectionService:AddTag(m, "UnpackTable")
-	m.Parent = area
-
-	-- Cardboard recycler (flatten empty boxes here).
-	local r = Instance.new("Model")
-	r.Name = "BoxRecycler"
-	r.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
-	local rx1, rx2, rz1, rz2 = 81.5, 84.5, 17, 21
-	box(r, "Base", rx1, FLOOR, rz1, rx2, FLOOR + 0.4, rz2, C.DarkSteel, Enum.Material.Metal)
-	for _, b in {
-		{ rx1, rz1, rx1 + 0.15, rz2 },
-		{ rx2 - 0.15, rz1, rx2, rz2 },
-		{ rx1, rz1, rx2, rz1 + 0.15 },
-		{ rx1, rz2 - 0.15, rx2, rz2 },
-	} do
-		box(r, "Cage", b[1], FLOOR + 0.4, b[2], b[3], FLOOR + 4, b[4], C.Steel, Enum.Material.DiamondPlate, { transparency = 0.3 })
-	end
-	box(r, "FlatCardboard", rx1 + 0.3, FLOOR + 0.4, rz1 + 0.3, rx2 - 0.3, FLOOR + 1.2, rz2 - 0.3, C.Cardboard, Enum.Material.Cardboard, { collide = false })
-	local ranchor = part(r, "PromptPart", Vector3.new(0.4, 0.4, 0.4), CFrame.new(rx1 - 0.3, FLOOR + 3, (rz1 + rz2) / 2), C.DarkSteel, nil, { collide = false, query = false, transparency = 1, shadow = false })
-	local rattach = Instance.new("Attachment")
-	rattach.Name = "Interact"
-	rattach.Parent = ranchor
-	local rprompt = Instance.new("ProximityPrompt")
-	rprompt.Name = "RecyclePrompt"
-	rprompt.ObjectText = "Cardboard Recycling"
-	rprompt.ActionText = "Cardboard Recycling"
-	rprompt.MaxActivationDistance = 5
-	rprompt.RequiresLineOfSight = false
-	rprompt.Parent = rattach
-	sign(r, "Sign", CFrame.new(AX2 - 0.08, FLOOR + 5.5, 19), Vector3.new(0.1, 0.8, 4), "CARDBOARD", Color3.fromRGB(40, 110, 60), Color3.new(1, 1, 1), Enum.NormalId.Left)
-	CollectionService:AddTag(r, "BoxRecycler")
-	r.Parent = area
-
-	folder(stockroom, "Deliveries") -- runtime boxes go here
 end
 
 --------------------------------------------------------------------------
@@ -505,6 +436,23 @@ end
 --------------------------------------------------------------------------
 -- Public
 --------------------------------------------------------------------------
+-- Update 1.1 on an existing place: removes the unpacking table and the
+-- cardboard recycler, and rebuilds only the shelves for the new supply list.
+-- Nothing else in the stockroom is touched.
+function Builder.ApplyUpdate11()
+	local stockroom = Workspace:FindFirstChild("Restaurant") and Workspace.Restaurant:FindFirstChild("Stockroom")
+	assert(stockroom, "Workspace.Restaurant.Stockroom is missing; run Build() instead")
+	for _, name in { "UnpackingArea", "Shelves" } do
+		local f = stockroom:FindFirstChild(name)
+		if f then
+			f:Destroy()
+		end
+	end
+	buildShelves(stockroom)
+	folder(stockroom, "Deliveries")
+	return string.format("Stockroom updated: %d shelf slots", #CollectionService:GetTagged("StockShelfSlot"))
+end
+
 function Builder.Build()
 	local restaurant = Workspace:FindFirstChild("Restaurant")
 	assert(restaurant, "Build the restaurant first (RestaurantBuilder.Build())")
@@ -521,7 +469,7 @@ function Builder.Build()
 	task.wait()
 	buildShelves(stockroom)
 	buildReceiving(stockroom)
-	buildUnpacking(stockroom)
+	folder(stockroom, "Deliveries") -- runtime boxes go here (no unpacking area since Update 1.1)
 	stockroom.Parent = restaurant
 	task.wait()
 

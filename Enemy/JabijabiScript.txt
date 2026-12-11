@@ -1,0 +1,194 @@
+# PHASE 4: JABIJABI AI & SURVIVAL HORROR SYSTEM
+
+Implement Phase 4 of **Jobijobee**, focusing on Jabijabi's AI behavior, player detection, horror interactions, and survival mechanics.
+
+## 1. First: Inspect the Existing Project
+
+Before making changes:
+
+- Inspect the entire existing project structure.
+- Review the implementations from Phases 1, 2, and 3.
+- Identify existing player controls, interaction systems, UI, audio, timers, customer systems, cooking mechanics, stockroom mechanics, and game state management.
+- Reuse and extend existing systems wherever possible.
+- Do not create duplicate systems or unnecessarily rewrite working features.
+- Preserve all existing mechanics and functionality.
+
+**Important:** Phases 1–3 have received additional updates. The game now supports two-item same-type carrying, throwing food with SPACE, automatic cooking through collisions, three burger preparation slots, updated fryer and Coke machine slots, and redesigned stockroom box handling. Ensure Jabijabi's behavior works alongside these systems.
+
+## 2. Jabijabi AI Behavior
+
+Create a functional AI system for Jabijabi.
+
+- Jabijabi randomly appears outside the restaurant.
+- His appearances should be unpredictable.
+- He should approach the restaurant/player when the player is not looking at him.
+- When the player looks directly at him, he must stop moving.
+- When the player looks away, wait exactly 2 seconds before he starts approaching again.
+- He should move toward the player while maintaining the intended horror behavior.
+- Avoid allowing him to move through walls or other environmental geometry.
+- Prevent him from appearing in locations that break the game or expose unintended shortcuts.
+- The player can throw food/box on Jabijabi so that he will disappear and a short random timer of arrival for Jabijabi will begin again.
+
+The AI should have clear states, such as:
+- Hidden / Not Present
+- Appearing
+- Watching
+- Waiting
+- Approaching
+- Attacking
+
+Use a state-based implementation rather than a collection of disconnected conditions.
+
+## 3. Player Detection System
+
+Implement the existing Jabijabi detection indicator.
+
+- Show an icon indicator when Jabijabi is in restaurant or outside the entrance.
+- The indicator should communicate his presence, not reveal his exact location.
+- Ensure the indicator updates correctly as his AI state changes.
+- Explain the indicator during the existing tutorial if that tutorial is already implemented.
+
+The tutorial should retain its existing instruction:
+
+**"Don't let him approach!"**
+
+Do not create a second tutorial system.
+
+## 4. Visibility Detection
+
+Jabijabi's movement must depend on whether the player is looking at him.
+
+- Use camera direction and visibility checks.
+- Verify that Jabijabi is within the player's field of view.
+- Use raycasting or an equivalent visibility check to determine whether environmental objects block the player's view.
+- Looking at Jabijabi must stop his movement.
+- Looking away must activate the 2-second delay before he resumes approaching.
+- Avoid false detection when Jabijabi is behind walls or outside the player's view.
+- Jabi should not just go straight to the wall just to get closer to player. He knows where is the shortest path to approach the player, going around tables, walls, or anything that might collide to him or slow him.
+
+Make the detection reliable and performant.
+
+## 5. Footstep and Audio System
+
+Implement proximity-based audio feedback.
+
+- Jabijabi's footsteps should become louder as he approaches.
+- Footsteps should become quieter as he moves farther away.
+- Footstep playback should match his movement.
+- Stop footsteps when he stops moving.
+- Add appropriate audio cues for his appearance, stopping, and resumed approach.
+- Avoid overlapping or repeatedly restarting audio clips unnecessarily.
+
+Use existing audio assets if available. If assets are missing, create clearly documented references or placeholders rather than inventing unavailable files.
+
+## 6. Jumpscare and Player Attack
+
+When Jabijabi successfully reaches the player:
+
+1. Trigger the attack immediately.
+2. Play the jumpscare animation.
+3. Make the screen turn red.
+4. Drop or tilt the player's camera toward the floor, looking upward at the ceiling.
+5. Jabijabi repeatedly punches or smacks the player.
+6. Trigger the existing failure/game-over system.
+
+The attack must feel sudden and frightening.
+
+Requirements:
+- Prevent the player from moving during the attack.
+- Prevent normal gameplay interactions from continuing.
+- Prevent the jumpscare from triggering repeatedly.
+- Restore or transition the camera and game state correctly when appropriate.
+- Reuse the existing game-over system instead of creating another one.
+
+## 7. Survival System Integration
+
+Ensure Jabijabi works with the existing survival structure.
+
+Existing rules must remain unchanged:
+
+- The player must survive Day 1 through Day 6.
+- Each day lasts 12 minutes.
+- Breaktime interrupts gameplay every 6 minutes.
+- Gameplay resumes after breaktime with the player's previous state and position preserved. Jabijabi will disappear when it hits breaktime.
+- Three dissatisfied customers trigger failure.
+- Jabijabi reaching the player triggers failure.
+
+Jabijabi must remain a threat while the player performs other tasks, including:
+
+- Cooking and preparing food.
+- Delivering customer orders.
+- Collecting cash.
+- Restocking ingredients.
+- Handling stockroom boxes.
+
+Do not allow breaktime, menus, tutorials, or game-over screens to accidentally trigger Jabijabi attacks.
+
+## 8. Difficulty and Configuration
+
+Make Jabijabi's behavior configurable through centralized settings.
+
+Include configurable values for:
+
+- Appearance frequency.
+- Approach speed.
+- Distance or conditions required to trigger an attack.
+- Visibility detection range.
+- Field-of-view detection.
+- two-seconds delay before movement resumes.
+- Footstep volume based on distance.
+
+Avoid hardcoding values throughout multiple scripts.
+
+Difficulty should be adjustable without rewriting the AI.
+
+## 9. Performance and Reliability
+
+- Avoid expensive checks running every frame when unnecessary.
+- Prevent AI state conflicts.
+- Prevent multiple active Jabijabi instances unless the existing design explicitly requires them.
+- Ensure collision and visibility checks are reliable.
+- Ensure audio stops correctly when Jabijabi disappears or changes states.
+- Handle scene transitions and game resets correctly.
+- Avoid memory leaks and unnecessary object creation.
+
+## 10. Testing Checklist
+
+Test the following:
+
+- Jabijabi appears unpredictably outside the restaurant.
+- Detection indicator activates correctly.
+- Looking directly at him stops his movement.
+- Turning away starts the 5-second delay.
+- He resumes approaching after the delay.
+- Walls correctly block visibility detection.
+- Footsteps become louder as he approaches.
+- Footsteps stop when he stops moving.
+- Reaching the player triggers the jumpscare.
+- The camera and player controls behave correctly during the attack.
+- The existing game-over system activates only once.
+- Jabijabi works alongside cooking, throwing, delivery, and stockroom mechanics.
+- Breaktime does not cause unintended attacks.
+- Day progression and existing failure conditions remain functional.
+
+## 11. Implementation Rules
+
+- Implement actual working code, not just placeholder logic.
+- Follow the existing project architecture and coding conventions.
+- Do not unnecessarily change Phases 1–3.
+- Do not remove existing features.
+- Do not introduce unrelated gameplay mechanics.
+- Do not create duplicate player controllers, timers, UI systems, or game-over systems.
+- Keep the implementation modular and easy to maintain.
+
+After implementation:
+
+1. Summarize the files created or modified.
+2. Explain how Jabijabi's AI state transitions work.
+3. Report which existing systems were reused.
+4. List tests performed and their results.
+5. Identify any missing assets or unfinished functionality.
+
+**The goal of Phase 4 is to make Jabijabi a functional, unpredictable, and genuinely threatening presence while preserving all existing Jobijobee gameplay systems.**
+
+Also don't over complicate the 3d model for now. I'll update the appearance of jabijabi later.

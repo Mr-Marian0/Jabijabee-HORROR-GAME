@@ -5,7 +5,7 @@
 -- (generation, tracking, delivery validation and payment). Every order is a
 -- Configuration under ReplicatedStorage.Food.Orders with these attributes:
 --   OrderId, CustomerId, TableId, TableNumber, Source ("Meal" | "Random"),
---   MealName, Required ("BoxedJobiBurger=1,FriesCarton=1"), Delivered,
+--   MealName, Required ("JobiBurger=1,FrenchFries=1"), Delivered,
 --   Status (Pending | Preparing | ReadyForDelivery | PartiallyDelivered |
 --           Completed | Failed),
 --   Payment ("Cash" | "Online"), Total, Paid (bool),

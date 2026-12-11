@@ -2,10 +2,14 @@
 -- Location: ReplicatedStorage > Food > DeliveryConfig
 --
 -- Phase 2: delivery timing, box contents, the shift objective counter, and
--- the interaction rules for boxes, the unpacking table, shelves and the
--- cardboard recycler. Server (DeliveryService) and client (DeliveryClient)
--- both use the Evaluate functions, so prompt text always matches what the
--- server will allow.
+-- the interaction rules for boxes and shelves. Server (DeliveryService) and
+-- client (DeliveryClient) both use the Evaluate functions, so prompt text
+-- always matches what the server will allow.
+--
+-- Update 1.1: no unpacking table and no cardboard recycler. A box shows what
+-- is inside from the start, is dropped with Space (never thrown), goes back
+-- to where it arrived if it lies on the floor for DropReturnTime seconds,
+-- and disappears by itself once everything in it is shelved.
 
 local InventoryConfig = require(script.Parent:WaitForChild("InventoryConfig"))
 
@@ -20,6 +24,7 @@ DeliveryConfig.MaxInterval = 90 -- ...is picked between these two
 DeliveryConfig.RetryDelay = 5 -- if every receiving spot is blocked, try again
 DeliveryConfig.MaxActiveBoxes = 5 -- unprocessed boxes allowed in the world at once
 DeliveryConfig.InteractCooldown = 0.25
+DeliveryConfig.DropReturnTime = 20 -- a dropped box returns to its arrival spot after this
 
 DeliveryConfig.Audio = {
 	Arrival = { Asset = "rbxassetid://18577297115", Volume = 0.4 }, -- placeholder buzzer
@@ -33,32 +38,22 @@ DeliveryConfig.BoxTypes = {
 	BurgerSupplies = {
 		Label = "Burger Supplies",
 		Weight = 3,
-		Contents = { BurgerBun = 4, RawPatty = 4, CheeseSlice = 4 },
-	},
-	FreshProduce = {
-		Label = "Produce & Sauce",
-		Weight = 2,
-		Contents = { Lettuce = 4, BurgerSauce = 3 },
+		Contents = { BurgerBun = 4, BurgerSauce = 4, RawPatty = 4, CheeseSlice = 4 },
 	},
 	ChickenSupplies = {
 		Label = "Chicken Supplies",
 		Weight = 3,
-		Contents = { RawChicken = 4, Breading = 3, CookingOil = 2 },
+		Contents = { RawChicken = 5, CookingOil = 1 },
 	},
-	SidesSupplies = {
-		Label = "Rice & Fries",
+	FriesSupplies = {
+		Label = "Fries Supplies",
 		Weight = 2,
-		Contents = { UncookedRice = 3, FrozenFries = 4 },
+		Contents = { FrozenFries = 5, CookingOil = 1 },
 	},
 	DrinkSupplies = {
 		Label = "Drink Supplies",
 		Weight = 2,
-		Contents = { ColaSyrup = 3, EmptyCup = 6 },
-	},
-	PackagingSupplies = {
-		Label = "Packaging",
-		Weight = 2,
-		Contents = { BurgerWrapper = 5, FoodContainer = 5, FriesBag = 5 },
+		Contents = { ColaSyrup = 3 },
 	},
 }
 
@@ -130,7 +125,7 @@ export type BoxState = { Id: number, State: string, Location: string, Remaining:
 function DeliveryConfig.ReadBox(inst: Instance): BoxState
 	return {
 		Id = inst:GetAttribute("BoxId") or 0,
-		State = inst:GetAttribute("State") or "Unopened",
+		State = inst:GetAttribute("State") or "Opened",
 		Location = inst:GetAttribute("Location") or "Receiving",
 		Remaining = inst:GetAttribute("Remaining"),
 		Label = inst:GetAttribute("BoxLabel") or "Delivery",
@@ -152,30 +147,6 @@ function DeliveryConfig.EvaluatePickup(box: BoxState, held: string?): (string?, 
 	return "PickUp", "Pick up", nil
 end
 
--- Second prompt on a box: open it (only on the unpacking table).
-function DeliveryConfig.EvaluateOpen(box: BoxState, held: string?): (string?, string, string?)
-	if box.State ~= "Unopened" then
-		return nil, "", nil
-	end
-	if box.Location ~= "Unpacking" then
-		return nil, "Open", "Put the box on the unpacking table to open it."
-	end
-	if held then
-		return nil, "Open", handsFull(held)
-	end
-	return "Open", "Open", nil
-end
-
-function DeliveryConfig.EvaluateUnpackTable(freeSlots: number, held: string?): (string?, string, string?)
-	if held ~= "DeliveryBox" then
-		return nil, "Unpacking Table", "Bring a delivery box here to open it."
-	end
-	if freeSlots <= 0 then
-		return nil, "Table full", "The unpacking table is full."
-	end
-	return "PlaceBox", "Put box down", nil
-end
-
 -- A shelf slot that holds one supply id.
 function DeliveryConfig.EvaluateShelf(supplyId: string, held: string?, box: BoxState?): (string?, string, string?)
 	local name = InventoryConfig.Name(supplyId)
@@ -183,30 +154,14 @@ function DeliveryConfig.EvaluateShelf(supplyId: string, held: string?, box: BoxS
 		if held then
 			return nil, name, "Only delivery boxes are unpacked here."
 		end
-		return nil, name, "Carry an opened delivery box here to restock " .. name .. "."
-	end
-	if box.State == "Unopened" then
-		return nil, "Open box first", "Open the box at the unpacking table first."
+		return nil, name, "Carry a delivery box here to restock " .. name .. "."
 	end
 	local remaining = DeliveryConfig.Decode(box.Remaining)
 	local n = remaining[supplyId]
 	if not n or n <= 0 then
-		if box.State == "Processed" then
-			return nil, "Box is empty", "This box is empty. Flatten it at the recycler."
-		end
 		return nil, "Wrong shelf", "This shelf holds " .. name .. ". Nothing in this box goes here."
 	end
 	return "Deposit", "Stock " .. n .. " " .. name, nil
-end
-
-function DeliveryConfig.EvaluateRecycler(held: string?, box: BoxState?): (string?, string, string?)
-	if held ~= "DeliveryBox" or not box then
-		return nil, "Cardboard Recycling", "Flatten empty delivery boxes here."
-	end
-	if box.State ~= "Processed" then
-		return nil, "Not empty yet", "Shelve everything in the box before flattening it."
-	end
-	return "Recycle", "Flatten box", nil
 end
 
 return DeliveryConfig

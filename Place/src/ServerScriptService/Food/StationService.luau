@@ -3,17 +3,20 @@
 --
 -- Runs every Model tagged "FoodStation" (built by ServerStorage.FoodStationBuilder).
 -- All gameplay state lives on the server: the station's attributes (State,
--- Contents, Output, CookStart, CookDuration, Servings, Stock, Enabled) are
--- written here only, and replicate to clients for display.
+-- Slots, Contents, Output, Enabled) are written here only, and replicate to
+-- clients for display.
 --
 -- A player interacts through the station's ProximityPrompt. On Triggered the
 -- server re-checks distance, a short cooldown, the station state and the held
 -- item with FoodConfig.Evaluate (the same rules the client uses for prompt
 -- text), then performs the action. Nothing the client sends is trusted.
+--
+-- Update 1.1: Grill and Fryers have 4 slots, the Cola Machine 3, burgers are
+-- built on 3 separate plates, and Cookers / plates catch thrown food
+-- (StationService.CatchThrown, called by ThrowService).
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local FoodFolder = ReplicatedStorage:WaitForChild("Food")
@@ -27,6 +30,7 @@ local StationService = {}
 
 local lastInteract: { [Player]: number } = {}
 local stations: { [Model]: any } = {}
+local usesSince: { [string]: number } = {} -- loads since the last oil / syrup unit
 
 --------------------------------------------------------------------------
 -- Audio (Audio API: AudioPlayer -> Wire -> AudioEmitter on the station)
@@ -60,42 +64,44 @@ end
 --------------------------------------------------------------------------
 -- Visual helpers
 --------------------------------------------------------------------------
-local function spotCFrame(st): CFrame
-	return st.spot.WorldCFrame
-end
-
-local function clearFood(st, key: string?)
-	key = key or "food"
-	local v = st[key]
+local function clearFood(st, key: string)
+	local v = st.visuals[key]
 	if v then
 		v:Destroy()
-		st[key] = nil
+		st.visuals[key] = nil
 	end
 end
 
-local function showFood(st, itemId: string?, key: string?, offset: CFrame?)
-	key = key or "food"
+local function showFood(st, itemId: string?, key: string, cf: CFrame)
 	clearFood(st, key)
 	if not itemId then
 		return
 	end
 	local v = FoodVisuals.Make(itemId, true)
 	if v then
-		v:PivotTo(spotCFrame(st) * (offset or CFrame.identity))
+		v:PivotTo(cf)
 		v.Parent = st.model
-		st[key] = v
+		st.visuals[key] = v
 	end
 end
 
+local function spotCF(st, i: number?): CFrame
+	local a = (i and st.slotSpots[i]) or st.spot
+	return a.WorldCFrame
+end
+
 local function setState(st, state: string)
-	local model = st.model
-	model:SetAttribute("State", state)
+	st.model:SetAttribute("State", state)
 	if st.light then
 		st.light.Color = FoodConfig.StateColors[state] or FoodConfig.StateColors.Available
 	end
 end
 
 local function setEffects(st, active: boolean)
+	if st.effectsOn == active then
+		return
+	end
+	st.effectsOn = active
 	for _, e in st.emitters do
 		e.Enabled = active
 	end
@@ -106,224 +112,298 @@ local function setEffects(st, active: boolean)
 			st.loop:Stop()
 		end
 	end
-end
-
--- Station-specific animation (fryer basket dip, rice cooker lid, cola stream).
-local function animate(st, cooking: boolean)
-	local model = st.model
-	local basket = model:FindFirstChild("Basket")
-	if basket then
-		local y = basket:GetAttribute(if cooking then "LoweredY" else "RaisedY")
-		local cf = basket.CFrame
-		TweenService:Create(basket, TweenInfo.new(0.5), { CFrame = CFrame.new(cf.X, y, cf.Z) * cf.Rotation }):Play()
-		local handle = model:FindFirstChild("BasketHandle")
-		if handle then
-			local hcf = handle.CFrame
-			TweenService:Create(handle, TweenInfo.new(0.5), { CFrame = hcf + Vector3.new(0, y - cf.Y, 0) }):Play()
+	for _, d in st.model:GetDescendants() do
+		if d.Name == "Stream" and d:IsA("BasePart") then
+			d.Transparency = if active then 0.2 else 1
 		end
 	end
-	local lid = model:FindFirstChild("Lid")
-	if lid and st.def.Kind == "Cooker" then
-		st.lidClosed = st.lidClosed or lid.CFrame
-		local target = if cooking then st.lidClosed else st.lidClosed * CFrame.new(0.9, 0, 0)
-		TweenService:Create(lid, TweenInfo.new(0.4), { CFrame = target }):Play()
-	end
-	local stream = model:FindFirstChild("Stream")
-	if stream then
-		stream.Transparency = if cooking then 0.2 else 1
-	end
 end
 
 --------------------------------------------------------------------------
--- Actions
+-- Supplies (Phase 2 inventory)
 --------------------------------------------------------------------------
-local function finishCooking(st, token: number)
-	if st.token ~= token then
-		return
-	end
-	local model = st.model
-	setEffects(st, false)
-	animate(st, false)
-	local output = model:GetAttribute("Output")
-	if st.def.Servings then
-		model:SetAttribute("Servings", st.def.Servings)
-	end
-	setState(st, "Ready")
-	showFood(st, output)
-	if st.ready then
-		st.ready:Play()
-	end
-	model:SetAttribute("CookStart", nil)
-end
-
-local actions = {}
-
--- Uses up the supply an action needs (Phase 2 inventory). False = ran out.
-local function useSupply(player: Player, id: string?): boolean
+-- Uses up the supply an action needs. False = ran out.
+local function useSupply(player: Player?, id: string?): boolean
 	if id and not InventoryService.TryConsume(id, 1) then
-		FoodService.Feedback(player, "Out of " .. InventoryConfig.Name(id) .. ". Restock it from the stockroom.", "warn")
+		if player then
+			FoodService.Feedback(player, "Out of " .. InventoryConfig.Name(id) .. ". Restock it from the stockroom.", "warn")
+		end
 		return false
 	end
 	return true
 end
 
-function actions.Take(st, player)
-	local item = st.model:GetAttribute("Item")
-	if not useSupply(player, item) then
+-- Oil / syrup: the station needs some in stock, and one unit is used up
+-- every `Per` loads.
+local function useStationSupply(player: Player?, stationType: string): boolean
+	local use = InventoryConfig.StationUses[stationType]
+	if not use then
+		return true
+	end
+	if InventoryService.Get(use.Id) <= 0 then
+		return useSupply(player, use.Id) -- fails with the message
+	end
+	usesSince[use.Id] = (usesSince[use.Id] or 0) + 1
+	if usesSince[use.Id] >= use.Per then
+		usesSince[use.Id] = 0
+		InventoryService.TryConsume(use.Id, 1)
+	end
+	return true
+end
+
+--------------------------------------------------------------------------
+-- Slots (Cooker / Dispenser)
+--------------------------------------------------------------------------
+local function readSlots(st)
+	return FoodConfig.DecodeSlots(st.model:GetAttribute("Slots"), st.def.Slots)
+end
+
+local function refreshSlots(st, slots)
+	st.model:SetAttribute("Slots", FoodConfig.EncodeSlots(slots))
+	local sum = FoodConfig.SlotSummary(slots)
+	setEffects(st, sum.Cooking > 0)
+	if st.model:GetAttribute("Enabled") == false then
+		setState(st, "Unavailable")
+	elseif sum.Ready > 0 then
+		setState(st, "Ready")
+	elseif sum.Cooking > 0 then
+		setState(st, "Cooking")
+	else
+		setState(st, "Available")
+	end
+	for i, s in slots do
+		local key = "slot" .. i
+		local id = if s.State == "Cooking" then (if st.def.Kind == "Dispenser" then st.def.Output else s.Input) elseif s.State == "Ready" then s.Output else nil
+		if id then
+			if not st.visuals[key] or st.visuals[key]:GetAttribute("ItemId") ~= id then
+				showFood(st, id, key, spotCF(st, i))
+			end
+		else
+			clearFood(st, key)
+		end
+	end
+end
+
+local function finishSlot(st, index: number, token: number)
+	if st.slotTokens[index] ~= token then
 		return
 	end
-	FoodService.SetHeldItem(player, item)
+	local slots = readSlots(st)
+	local s = slots[index]
+	if s.State ~= "Cooking" then
+		return
+	end
+	slots[index] = { State = "Ready", Output = s.Output }
+	refreshSlots(st, slots)
+	if st.ready then
+		st.ready:Play()
+	end
+end
+
+-- Starts cooking `input` (nil for the cola machine) in the first free slot.
+local function startSlot(st, input: string?): boolean
+	local slots = readSlots(st)
+	local sum = FoodConfig.SlotSummary(slots)
+	local i = sum.FreeIndex
+	if not i then
+		return false
+	end
+	local output, timing
+	if st.def.Kind == "Dispenser" then
+		output, timing = st.def.Output, st.def.Timing
+	else
+		local spec = st.def.Inputs[input]
+		output, timing = spec.Output, spec.Timing
+	end
+	local duration = FoodConfig.Timing[timing]
+	slots[i] = { State = "Cooking", Input = input or "", Output = output, Start = Workspace:GetServerTimeNow(), Duration = duration }
+	st.slotTokens[i] = (st.slotTokens[i] or 0) + 1
+	local token = st.slotTokens[i]
+	refreshSlots(st, slots)
+	task.delay(duration, finishSlot, st, i, token)
+	return true
+end
+
+--------------------------------------------------------------------------
+-- Actions
+--------------------------------------------------------------------------
+local actions = {}
+
+function actions.Take(st, player)
+	local item = st.model:GetAttribute("Item")
+	if not FoodService.CanAdd(player, item) or not useSupply(player, item) then
+		return
+	end
+	FoodService.AddHeld(player, item)
 end
 
 function actions.Load(st, player, held)
-	local model = st.model
-	local input = st.def.Inputs[held]
-	local duration = FoodConfig.Timing[input.Timing]
-	if not useSupply(player, FoodConfig.SupplyUsed(model:GetAttribute("StationType"), held)) then
+	if not useStationSupply(player, st.model:GetAttribute("StationType")) then
 		return
 	end
-	FoodService.SetHeldItem(player, nil)
-	model:SetAttribute("Contents", held)
-	model:SetAttribute("Output", input.Output)
-	model:SetAttribute("CookStart", Workspace:GetServerTimeNow())
-	model:SetAttribute("CookDuration", duration)
-	setState(st, "Cooking")
-	-- Raw food sits on/in the station while it cooks (not shown inside the
-	-- closed rice cooker).
-	if st.def.Servings then
-		clearFood(st)
-	else
-		showFood(st, held)
+	if startSlot(st, held) then
+		FoodService.TakeOne(player)
+		local d = FoodConfig.Timing[st.def.Inputs[held].Timing]
+		FoodService.Feedback(player, FoodConfig.Name(held) .. " added. Ready in " .. d .. "s.", "info")
 	end
-	setEffects(st, true)
-	animate(st, true)
-	st.token += 1
-	local token = st.token
-	task.delay(duration, finishCooking, st, token)
-	FoodService.Feedback(player, FoodConfig.Name(held) .. " added. Ready in " .. duration .. "s.", "info")
 end
 
-function actions.Collect(st, player)
-	local model = st.model
-	local output = model:GetAttribute("Output")
-	FoodService.SetHeldItem(player, output)
-	FoodService.ItemPrepared:Fire(player, output, model)
-	local servings = model:GetAttribute("Servings")
-	if typeof(servings) == "number" and servings > 1 then
-		model:SetAttribute("Servings", servings - 1)
-		return -- more servings left in the batch
-	end
-	model:SetAttribute("Servings", if st.def.Servings then 0 else nil)
-	model:SetAttribute("Contents", nil)
-	model:SetAttribute("Output", nil)
-	clearFood(st)
-	setState(st, "Available")
-end
-
-function actions.Convert(st, player, held)
-	local result = st.def.Map[held]
-	if not useSupply(player, FoodConfig.SupplyUsed(st.model:GetAttribute("StationType"), held)) then
+function actions.Fill(st, player)
+	if not useStationSupply(player, st.model:GetAttribute("StationType")) then
 		return
 	end
-	FoodService.SetHeldItem(player, result)
-	if st.def.Label == "Packaging" then
-		FoodService.ItemPackaged:Fire(player, result)
+	if startSlot(st, nil) then
+		FoodService.Feedback(player, "Filling a " .. FoodConfig.Name(st.def.Output) .. ".", "info")
 	end
-	FoodService.Feedback(player, FoodConfig.Name(result) .. " ready.", "success")
+end
+
+function actions.Collect(st, player, held)
+	local slots = readSlots(st)
+	local want = if st.def.Kind == "Cooker" then held else nil
+	local sum = FoodConfig.SlotSummary(slots, want)
+	local i = sum.ReadyIndex
+	if not i or not FoodService.AddHeld(player, sum.ReadyOutput) then
+		return
+	end
+	slots[i] = { State = "Empty" }
+	refreshSlots(st, slots)
+	FoodService.ItemPrepared:Fire(player, sum.ReadyOutput, st.model)
 end
 
 local function renderAssembly(st)
-	-- Stack what's on the board in recipe order so it looks like a burger.
-	for key in st.layers or {} do
+	-- Stack what's on the plate in recipe order so it looks like a burger.
+	for key in st.visuals do
 		clearFood(st, key)
 	end
-	st.layers = {}
-	local have = FoodConfig.SplitList(st.model:GetAttribute("Contents"))
+	local model = st.model
+	if model:GetAttribute("State") == "Ready" then
+		showFood(st, model:GetAttribute("Output"), "done", spotCF(st))
+		return
+	end
+	local have = FoodConfig.SplitList(model:GetAttribute("Contents"))
 	local y = 0
 	for _, id in st.def.Ingredients do
 		if table.find(have, id) then
-			local key = "layer_" .. id
-			showFood(st, id, key, CFrame.new(0, y, 0))
-			st.layers[key] = true
+			showFood(st, id, "layer_" .. id, spotCF(st) * CFrame.new(0, y, 0))
 			y += 0.25
 		end
 	end
 end
 
-function actions.AddIngredient(st, player, held)
+-- Adds one ingredient to a plate (from the hands or a throw). True if added.
+local function addToPlate(st, id: string, player: Player?): boolean
 	local model = st.model
+	if not FoodConfig.CanCatch(FoodConfig.ReadStation(model), id) then
+		return false
+	end
 	local have = FoodConfig.SplitList(model:GetAttribute("Contents"))
-	table.insert(have, held)
-	FoodService.SetHeldItem(player, nil)
+	table.insert(have, id)
 	model:SetAttribute("Contents", table.concat(have, ","))
 	local missing = FoodConfig.MissingIngredients(st.def.Ingredients, have)
 	if #missing == 0 then
-		for key in st.layers or {} do
-			clearFood(st, key)
-		end
-		st.layers = {}
 		model:SetAttribute("Output", st.def.Recipe)
 		setState(st, "Ready")
-		showFood(st, st.def.Recipe)
 		if st.ready then
 			st.ready:Play()
 		end
-		FoodService.Feedback(player, FoodConfig.Name(st.def.Recipe) .. " assembled!", "success")
+		if player then
+			FoodService.Feedback(player, FoodConfig.Name(st.def.Recipe) .. " ready on " .. (model:GetAttribute("StationLabel") or "the plate") .. "!", "success")
+		end
 	else
 		setState(st, "Loading")
-		renderAssembly(st)
-		FoodService.Feedback(player, "Still needed: " .. table.concat(missing, ", "), "info")
+		if player then
+			FoodService.Feedback(player, "Still needed: " .. table.concat(missing, ", "), "info")
+		end
+	end
+	renderAssembly(st)
+	return true
+end
+
+function actions.AddIngredient(st, player, held)
+	if addToPlate(st, held, player) then
+		FoodService.TakeOne(player)
 	end
 end
 
 function actions.TakeAssembled(st, player)
 	local model = st.model
 	local output = model:GetAttribute("Output")
-	FoodService.SetHeldItem(player, output)
+	if not FoodService.AddHeld(player, output) then
+		return
+	end
 	FoodService.ItemPrepared:Fire(player, output, model)
 	model:SetAttribute("Contents", "")
 	model:SetAttribute("Output", nil)
-	clearFood(st)
 	setState(st, "Available")
+	renderAssembly(st)
+end
+
+-- Finished food back onto its station, ready to collect again.
+local function putBack(st, id: string): boolean
+	if not FoodConfig.CanPutBack(FoodConfig.ReadStation(st.model), id) then
+		return false
+	end
+	if st.def.Kind == "Assembly" then
+		st.model:SetAttribute("Contents", table.concat(st.def.Ingredients, ","))
+		st.model:SetAttribute("Output", id)
+		setState(st, "Ready")
+		renderAssembly(st)
+		return true
+	end
+	local slots = readSlots(st)
+	local i = FoodConfig.SlotSummary(slots).FreeIndex
+	if not i then
+		return false
+	end
+	st.slotTokens[i] = (st.slotTokens[i] or 0) + 1 -- no stale cook timer for this slot
+	slots[i] = { State = "Ready", Output = id }
+	refreshSlots(st, slots)
+	return true
+end
+
+function actions.PutBack(st, player, held)
+	if putBack(st, held) then
+		FoodService.TakeOne(player)
+		FoodService.Feedback(player, FoodConfig.Name(held) .. " put back on the " .. (st.model:GetAttribute("StationLabel") or st.def.Label) .. ".", "info")
+	end
 end
 
 local function renderPass(st, list)
-	for key in st.slots or {} do
+	for key in st.visuals do
 		clearFood(st, key)
 	end
-	st.slots = {}
 	for i, id in list do
-		local key = "slot" .. i
 		-- Two rows of three: counter top and the heated shelf above.
 		local row = if i <= 3 then 0 else 1
 		local col = (i - 1) % 3
-		showFood(st, id, key, CFrame.new(-0.2, row * 2.38, (col - 1) * 1.5))
-		st.slots[key] = true
+		showFood(st, id, "slot" .. i, spotCF(st) * CFrame.new(-0.2, row * 2.38, (col - 1) * 1.5))
 	end
 	FoodService.PassChanged:Fire(st.model, table.clone(list))
 end
 
-function actions.PlaceOnPass(st, player, held)
+function actions.PlaceOnPass(st, player)
 	local list = FoodConfig.SplitList(st.model:GetAttribute("Contents"))
-	table.insert(list, held)
-	FoodService.SetHeldItem(player, nil)
+	local id = FoodService.TakeOne(player)
+	if not id then
+		return
+	end
+	table.insert(list, id)
 	st.model:SetAttribute("Contents", table.concat(list, ","))
 	setState(st, "Ready")
 	renderPass(st, list)
 end
 
-function actions.TakeFromPass(st, player)
+function actions.TakeFromPass(st, player, held)
 	local list = FoodConfig.SplitList(st.model:GetAttribute("Contents"))
-	local id = table.remove(list)
-	FoodService.SetHeldItem(player, id)
+	-- Holding one already: take another of the same; else the newest item.
+	local i = if held then table.find(list, held) else #list
+	if not i or not FoodService.AddHeld(player, list[i]) then
+		return
+	end
+	table.remove(list, i)
 	st.model:SetAttribute("Contents", table.concat(list, ","))
 	setState(st, if #list > 0 then "Ready" else "Available")
 	renderPass(st, list)
-end
-
-function actions.Discard(_st, player, held)
-	FoodService.SetHeldItem(player, nil)
-	FoodService.Feedback(player, FoodConfig.Name(held) .. " thrown away.", "info")
 end
 
 --------------------------------------------------------------------------
@@ -348,7 +428,7 @@ local function onTriggered(st, player: Player)
 	end
 
 	local held = FoodService.GetHeldItem(player)
-	local action, _, reason = FoodConfig.Evaluate(FoodConfig.ReadStation(st.model), held)
+	local action, _, reason = FoodConfig.Evaluate(FoodConfig.ReadStation(st.model), held, FoodService.GetHeldCount(player))
 	if not action then
 		if reason then
 			FoodService.Feedback(player, reason, "warn")
@@ -378,10 +458,17 @@ local function setupStation(model: Model)
 		prompt = prompt,
 		attach = prompt.Parent :: Attachment,
 		spot = spot,
+		slotSpots = {},
+		slotTokens = {},
+		visuals = {},
 		light = model:FindFirstChild("StatusLight"),
 		emitters = {},
-		token = 0,
 	}
+	if def.Slots then
+		for i = 1, def.Slots do
+			st.slotSpots[i] = model:FindFirstChild("Slot" .. i, true) or spot
+		end
+	end
 	for _, d in model:GetDescendants() do
 		if d:IsA("ParticleEmitter") then
 			d.Enabled = false
@@ -392,30 +479,31 @@ local function setupStation(model: Model)
 	if def.Sound then
 		st.loop = makeAudio(soundPart, def.Sound, true)
 	end
-	if def.Kind == "Cooker" or def.Kind == "Assembly" then
+	if def.Kind == "Cooker" or def.Kind == "Dispenser" or def.Kind == "Assembly" then
 		st.ready = makeAudio(soundPart, "Ready", false)
 	end
 
 	-- Fresh runtime state (a saved place may hold stale attributes).
-	if def.Kind == "Assembly" or def.Kind == "Pass" then
-		model:SetAttribute("Contents", "")
-	else
-		model:SetAttribute("Contents", nil)
-	end
+	model:SetAttribute("Contents", if def.Kind == "Assembly" or def.Kind == "Pass" then "" else nil)
 	model:SetAttribute("Output", nil)
-	model:SetAttribute("CookStart", nil)
-	if def.Servings then
-		model:SetAttribute("Servings", 0)
-	end
 	local item = model:GetAttribute("Item")
 	local empty = def.Kind == "Supply" and item and InventoryService.Get(item) <= 0
-	setState(st, if model:GetAttribute("Enabled") == false or empty then "Unavailable" else "Available")
-	animate(st, false)
+	if def.Slots then
+		local slots = {}
+		for i = 1, def.Slots do
+			slots[i] = { State = "Empty" }
+		end
+		refreshSlots(st, slots)
+	else
+		setState(st, if model:GetAttribute("Enabled") == false or empty then "Unavailable" else "Available")
+	end
 
-	-- Enabled / Stock can be changed by future systems (power cut, restock).
+	-- Enabled can be changed by future systems (power cut, Jabijabi).
 	model:GetAttributeChangedSignal("Enabled"):Connect(function()
 		if model:GetAttribute("Enabled") == false then
 			setState(st, "Unavailable")
+		elseif def.Slots then
+			refreshSlots(st, readSlots(st))
 		elseif model:GetAttribute("State") == "Unavailable" then
 			setState(st, "Available")
 		end
@@ -428,7 +516,7 @@ local function setupStation(model: Model)
 end
 
 --------------------------------------------------------------------------
--- Public API (for future systems)
+-- Public API
 --------------------------------------------------------------------------
 function StationService.Start()
 	for _, model in CollectionService:GetTagged("FoodStation") do
@@ -446,8 +534,32 @@ function StationService.Start()
 	end)
 end
 
+-- A thrown item reached this station's catch zone. Returns true if the
+-- station took it (the thrown item is then removed by ThrowService).
+function StationService.CatchThrown(model: Model, itemId: string, player: Player?): boolean
+	local st = stations[model]
+	if not st or not FoodConfig.CanCatch(FoodConfig.ReadStation(model), itemId) then
+		return false
+	end
+	if FoodConfig.CanPutBack(FoodConfig.ReadStation(model), itemId) then
+		return putBack(st, itemId)
+	end
+	if st.def.Kind == "Cooker" then
+		if not useStationSupply(nil, model:GetAttribute("StationType")) then
+			return false
+		end
+		local ok = startSlot(st, itemId)
+		if ok and player then
+			FoodService.Feedback(player, FoodConfig.Name(itemId) .. " landed in the " .. (model:GetAttribute("StationLabel") or st.def.Label) .. ".", "success")
+		end
+		return ok
+	elseif st.def.Kind == "Assembly" then
+		return addToPlate(st, itemId, player)
+	end
+	return false
+end
+
 -- Restocking hook (kept from Phase 1): sets the stock of the supply a bin holds.
--- Stock now lives in InventoryService; this just forwards to it.
 function StationService.SetStock(model: Model, amount: number)
 	local item = model:GetAttribute("Item")
 	if item then
@@ -455,12 +567,12 @@ function StationService.SetStock(model: Model, amount: number)
 	end
 end
 
--- Items currently waiting on an order pass (for future order matching).
+-- Items currently waiting on an order pass (for order matching).
 function StationService.GetPassItems(model: Model): { string }
 	return FoodConfig.SplitList(model:GetAttribute("Contents"))
 end
 
--- Removes one item from a pass (e.g. handed to a customer). Returns true if found.
+-- Removes one item from a pass. Returns true if found.
 function StationService.RemoveFromPass(model: Model, itemId: string): boolean
 	local st = stations[model]
 	local list = FoodConfig.SplitList(model:GetAttribute("Contents"))

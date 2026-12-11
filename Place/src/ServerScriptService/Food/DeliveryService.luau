@@ -1,13 +1,18 @@
 -- DeliveryService (ModuleScript)
 -- Location: ServerScriptService > Food > DeliveryService
 --
--- Phase 2: random deliveries, carrying boxes, opening them, shelving the
--- contents and the unprocessed-box counter. Everything is decided here on
--- the server; clients only press ProximityPrompts.
+-- Phase 2: random deliveries, carrying boxes, shelving the contents and the
+-- unprocessed-box counter. Everything is decided here on the server; clients
+-- only press ProximityPrompts (and Space, through ThrowService).
+--
+-- Update 1.1: no unpacking table or recycler. Boxes arrive open with their
+-- contents showing, a carried box can be thrown (hold Space, release:
+-- ThrowBox) and picked up again, a box left on the floor for DeliveryConfig.DropReturnTime seconds goes back to
+-- the spot it arrived on, and an empty box disappears by itself.
 --
 -- Box life cycle (attributes on each box Model, tag "DeliveryBox"):
---   State     Unopened -> Opened -> Processed (every line shelved)
---   Location  Receiving | Unpacking | Carried
+--   State     Opened -> Processed (every line shelved; then removed)
+--   Location  Receiving | Thrown (in the air) | Dropped | Carried
 --   Contents  what it arrived with   ("BurgerBun=4,RawPatty=4")
 --   Remaining what is still in it    (shrinks as shelves are stocked)
 --
@@ -27,6 +32,7 @@ local Workspace = game:GetService("Workspace")
 local FoodFolder = ReplicatedStorage:WaitForChild("Food")
 local DeliveryConfig = require(FoodFolder:WaitForChild("DeliveryConfig"))
 local InventoryConfig = require(FoodFolder:WaitForChild("InventoryConfig"))
+local FoodConfig = require(FoodFolder:WaitForChild("FoodConfig"))
 local FoodService = require(script.Parent:WaitForChild("FoodService"))
 local InventoryService = require(script.Parent:WaitForChild("InventoryService"))
 
@@ -58,7 +64,6 @@ local rng = Random.new()
 
 local deliveriesFolder: Folder
 local receiving: Model?
-local unpackTable: Model?
 
 --------------------------------------------------------------------------
 -- Counters
@@ -181,7 +186,7 @@ local function makeBoxModel(id: number, typeId: string, def): Model
 	st.Parent = bb
 	bb.Parent = body
 
-	-- Prompts: E = pick up, F / ButtonY = open.
+	-- Prompt: E = pick up.
 	local attach = Instance.new("Attachment")
 	attach.Name = "Interact"
 	attach.Position = Vector3.new(0, 0.4, 0)
@@ -193,22 +198,11 @@ local function makeBoxModel(id: number, typeId: string, def): Model
 	pick.MaxActivationDistance = 5
 	pick.RequiresLineOfSight = false
 	pick.Parent = attach
-	local open = Instance.new("ProximityPrompt")
-	open.Name = "OpenPrompt"
-	open.ObjectText = "Delivery #" .. id
-	open.ActionText = "Open"
-	open.KeyboardKeyCode = Enum.KeyCode.F
-	open.GamepadKeyCode = Enum.KeyCode.ButtonY
-	open.HoldDuration = 0.5
-	open.MaxActivationDistance = 5
-	open.RequiresLineOfSight = false
-	open.UIOffset = Vector2.new(0, 80)
-	open.Parent = attach
 
 	m:SetAttribute("BoxId", id)
 	m:SetAttribute("BoxType", typeId)
 	m:SetAttribute("BoxLabel", def.Label)
-	m:SetAttribute("State", "Unopened")
+	m:SetAttribute("State", "Opened") -- contents always visible (Update 1.1)
 	m:SetAttribute("Location", "Receiving")
 	local contents = DeliveryConfig.Encode(def.Contents)
 	m:SetAttribute("Contents", contents)
@@ -310,7 +304,7 @@ local function rest(rec, cf: CFrame, location: string, slot: string?)
 end
 
 --------------------------------------------------------------------------
--- Spots: receiving area and unpacking table
+-- Spots: receiving area
 --------------------------------------------------------------------------
 local function slotsOf(model: Model?): { Attachment }
 	local out = {}
@@ -359,28 +353,6 @@ local function freeReceivingSlots(): { Attachment }
 		end
 	end
 	return free
-end
-
-local function freeTableSlot(): Attachment?
-	for _, a in slotsOf(unpackTable) do
-		if not slotTaken("U" .. a.Name) then
-			return a
-		end
-	end
-	return nil
-end
-
-local function updateTable()
-	if not unpackTable then
-		return
-	end
-	local free = 0
-	for _, a in slotsOf(unpackTable) do
-		if not slotTaken("U" .. a.Name) then
-			free += 1
-		end
-	end
-	unpackTable:SetAttribute("FreeSlots", free)
 end
 
 --------------------------------------------------------------------------
@@ -452,7 +424,9 @@ function DeliveryService.SpawnDelivery(typeId: string?): Model?
 	local rec = { model = m, arrived = os.clock() }
 	boxes[m] = rec
 	m.Parent = deliveriesFolder
-	rest(rec, slot.WorldCFrame * CFrame.Angles(0, math.rad(rng:NextNumber(-12, 12)), 0), "Receiving", "R" .. slot.Name)
+	rec.homeCF = slot.WorldCFrame * CFrame.Angles(0, math.rad(rng:NextNumber(-12, 12)), 0)
+	rec.homeSlot = "R" .. slot.Name
+	rest(rec, rec.homeCF, "Receiving", rec.homeSlot)
 	CollectionService:AddTag(m, "DeliveryBox")
 	announce()
 	publish()
@@ -525,12 +499,13 @@ local function pickUp(player: Player, rec)
 		end
 	end
 	rec.slot = nil
+	rec.dropToken = (rec.dropToken or 0) + 1 -- cancels a pending return
 	m:SetAttribute("Location", "Carried")
 	m:SetAttribute("CarriedBy", player.UserId)
+	m:SetAttribute("ReturnAt", nil)
 	carried[player] = m
 	player:SetAttribute("HeldBoxId", m:GetAttribute("BoxId"))
 	FoodService.SetHeldItem(player, "DeliveryBox")
-	updateTable()
 end
 
 local function letGo(player: Player)
@@ -553,45 +528,6 @@ local function onPickPrompt(rec, player: Player)
 		return
 	end
 	pickUp(player, rec)
-end
-
-local function onOpenPrompt(rec, player: Player)
-	if not canAct(player, rec.model.PrimaryPart.Position, 5) then
-		return
-	end
-	local action, _, reason = DeliveryConfig.EvaluateOpen(DeliveryConfig.ReadBox(rec.model), FoodService.GetHeldItem(player))
-	if action ~= "Open" then
-		if reason then
-			FoodService.Feedback(player, reason, "warn")
-		end
-		return
-	end
-	rec.model:SetAttribute("State", "Opened")
-	renderContents(rec)
-	FoodService.Feedback(player, "Inside: " .. DeliveryConfig.Describe(rec.model:GetAttribute("Remaining")), "info")
-	publish()
-end
-
-local function onTablePrompt(player: Player)
-	local prompt = unpackTable and unpackTable:FindFirstChild("TablePrompt", true)
-	if not prompt or not canAct(player, prompt.Parent.WorldPosition, prompt.MaxActivationDistance) then
-		return
-	end
-	local m = heldBox(player)
-	local action, _, reason = DeliveryConfig.EvaluateUnpackTable(unpackTable:GetAttribute("FreeSlots") or 0, FoodService.GetHeldItem(player))
-	local slot = freeTableSlot()
-	if action ~= "PlaceBox" or not m or not slot then
-		if reason then
-			FoodService.Feedback(player, reason, "warn")
-		end
-		return
-	end
-	letGo(player)
-	rest(boxes[m], slot.WorldCFrame, "Unpacking", "U" .. slot.Name)
-	updateTable()
-	if m:GetAttribute("State") == "Unopened" then
-		FoodService.Feedback(player, "Box on the table. Open it to see what's inside.", "info")
-	end
 end
 
 local function updateShelf(slotModel: Model)
@@ -651,38 +587,150 @@ local function onShelfPrompt(slotModel: Model, prompt: ProximityPrompt, player: 
 	local supply = InventoryConfig.Supplies[id]
 	FoodService.Feedback(player, "+" .. n .. " " .. InventoryConfig.Name(id) .. " (now " .. total .. " " .. supply.Unit .. ")", "success")
 	if next(remaining) == nil then
+		-- Empty: no recycling any more, the box just goes away.
 		m:SetAttribute("State", "Processed")
+		letGo(player)
+		boxes[m] = nil
+		m:Destroy()
 		task.delay(1.2, function()
-			if m.Parent then
-				FoodService.Feedback(player, "Box empty. Flatten it at the cardboard recycler.", "info")
-			end
+			FoodService.Feedback(player, "Box empty and cleared away.", "info")
 		end)
+		publish()
+		return
 	end
 	renderContents(boxes[m])
 	publish()
 end
 
-local function destroyBox(m: Model)
-	boxes[m] = nil
-	m:Destroy()
+-- Puts a box back on the spot it arrived on (or any free receiving spot).
+local function returnHome(rec)
+	local spot = rec.homeCF
+	local key = rec.homeSlot
+	if key and slotTaken(key) then
+		local free = freeReceivingSlots()[1]
+		if free then
+			spot, key = free.WorldCFrame, "R" .. free.Name
+		end
+	end
+	if not spot then
+		local anchor = receiving and receiving:FindFirstChild("SlotAnchor")
+		spot = if anchor then (anchor :: BasePart).CFrame * CFrame.new(-3, -0.1, 0) else CFrame.new(70, 1, 30)
+	end
+	rest(rec, spot, "Receiving", key)
+	rec.model:SetAttribute("ReturnAt", nil)
 end
 
-local function onRecyclePrompt(prompt: ProximityPrompt, player: Player)
-	if not canAct(player, (prompt.Parent :: Attachment).WorldPosition, prompt.MaxActivationDistance) then
-		return
-	end
-	local m = heldBox(player)
-	local action, _, reason = DeliveryConfig.EvaluateRecycler(FoodService.GetHeldItem(player), if m then DeliveryConfig.ReadBox(m) else nil)
-	if action ~= "Recycle" or not m then
-		if reason then
-			FoodService.Feedback(player, reason, "warn")
+-- Hold Space / release while carrying a box: throw it (it's heavy, so it
+-- goes slower and barely bounces). Once it settles it stays where it landed;
+-- left there for DropReturnTime seconds, it goes back to its arrival spot.
+-- Until then anyone can pick it up again.
+local function scheduleReturn(rec)
+	local m = rec.model
+	rec.dropToken = (rec.dropToken or 0) + 1
+	local token = rec.dropToken
+	local wait = DeliveryConfig.DropReturnTime
+	m:SetAttribute("ReturnAt", Workspace:GetServerTimeNow() + wait)
+	task.delay(wait, function()
+		if boxes[m] and rec.dropToken == token and m:GetAttribute("Location") == "Dropped" then
+			returnHome(rec)
 		end
-		return
+	end)
+end
+
+function DeliveryService.ThrowBox(player: Player, start: Vector3, velocity: Vector3): boolean
+	local m = heldBox(player)
+	local rec = m and boxes[m]
+	if not rec or not m then
+		return false
 	end
 	letGo(player)
-	destroyBox(m)
-	FoodService.Feedback(player, "Box flattened.", "success")
-	publish()
+	local body = m.PrimaryPart
+	for _, w in body:GetChildren() do
+		if w:IsA("WeldConstraint") and w.Name == "CarryWeld" then
+			w:Destroy()
+		end
+	end
+	local look = Vector3.new(velocity.X, 0, velocity.Z)
+	if look.Magnitude < 0.1 then
+		look = Vector3.new(0, 0, -1)
+	end
+	m:PivotTo(CFrame.lookAt(start, start + look.Unit))
+	for _, p in m:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.Anchored = false
+		end
+	end
+	body.CanCollide = true
+	body.CanQuery = true
+	body.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.6, FoodConfig.Throw.BoxElasticity, 1, 100)
+	m:SetAttribute("Location", "Thrown")
+	m:SetAttribute("CarriedBy", nil)
+	body.AssemblyLinearVelocity = velocity
+	pcall(function()
+		body:SetNetworkOwner(player) -- leaves the hands instantly
+	end)
+	body.AssemblyLinearVelocity = velocity
+	rec.dropToken = (rec.dropToken or 0) + 1
+	local token = rec.dropToken
+	-- Settle: once it has stopped (or after BoxSettleTime), anchor it upright
+	-- on the floor where it is and start the return countdown. While it
+	-- flies it can hit Jabijabi (Phase 4), which drives him off.
+	task.spawn(function()
+		local t0 = os.clock()
+		local still = 0
+		local hitParams = OverlapParams.new()
+		hitParams.FilterType = Enum.RaycastFilterType.Include
+		local rayHit = RaycastParams.new()
+		rayHit.FilterType = Enum.RaycastFilterType.Include
+		local lastPos = body.Position
+		local hitJabi = false
+		while boxes[m] and rec.dropToken == token and m:GetAttribute("Location") == "Thrown" do
+			local dt = task.wait(0.1)
+			if not hitJabi then
+				local zones = CollectionService:GetTagged("JabijabiHitBox")
+				if #zones > 0 then
+					hitParams.FilterDescendantsInstances = zones
+					rayHit.FilterDescendantsInstances = zones
+					local touching = #Workspace:GetPartsInPart(body, hitParams) > 0
+					local d = body.Position - lastPos
+					if not touching and d.Magnitude > 0.05 then
+						touching = Workspace:Raycast(lastPos, d, rayHit) ~= nil
+					end
+					if touching then
+						hitJabi = true
+						local enemy = game:GetService("ServerScriptService"):FindFirstChild("Enemy")
+						local mod = enemy and enemy:FindFirstChild("JabijabiService")
+						if mod then
+							require(mod :: ModuleScript).HitByThrow(player)
+						end
+					end
+				end
+				lastPos = body.Position
+			end
+			if body.AssemblyLinearVelocity.Magnitude < 0.6 then
+				still += dt
+			else
+				still = 0
+			end
+			if still > 0.3 or os.clock() - t0 > FoodConfig.Throw.BoxSettleTime then
+				break
+			end
+		end
+		if not boxes[m] or rec.dropToken ~= token or m:GetAttribute("Location") ~= "Thrown" then
+			return
+		end
+		local pos = body.Position
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { m, Workspace:FindFirstChild("ThrownFood") :: Instance }
+		local floor = Workspace:Raycast(pos + Vector3.new(0, 1, 0), Vector3.new(0, -14, 0), params)
+		local y = if floor then floor.Position.Y else pos.Y - BOX_SIZE.Y / 2
+		local f = body.CFrame.LookVector * Vector3.new(1, 0, 1)
+		local yaw = if f.Magnitude > 0.1 then math.atan2(-f.X, -f.Z) else 0
+		rest(rec, CFrame.new(pos.X, y, pos.Z) * CFrame.Angles(0, yaw, 0), "Dropped", nil)
+		scheduleReturn(rec)
+	end)
+	return true
 end
 
 -- A carrier died, respawned or left: put the box back somewhere sensible.
@@ -693,23 +741,9 @@ local function dropCarried(player: Player)
 	end
 	letGo(player)
 	local rec = boxes[m]
-	if not rec then
-		return
+	if rec then
+		returnHome(rec)
 	end
-	local spot = freeReceivingSlots()[1]
-	if spot then
-		rest(rec, spot.WorldCFrame, "Receiving", "R" .. spot.Name)
-		return
-	end
-	local t = freeTableSlot()
-	if t then
-		rest(rec, t.WorldCFrame, "Unpacking", "U" .. t.Name)
-		updateTable()
-		return
-	end
-	-- Nowhere free: leave it on the floor in the middle of the receiving zone.
-	local anchor = receiving and receiving:FindFirstChild("SlotAnchor")
-	rest(rec, if anchor then (anchor :: BasePart).CFrame * CFrame.new(-3, -0.1, 0) else CFrame.new(70, 1, 30), "Receiving", nil)
 end
 
 --------------------------------------------------------------------------
@@ -732,8 +766,6 @@ function DeliveryService.Start()
 	deliveriesFolder.Parent = stockroom
 	deliveriesFolder:ClearAllChildren()
 	receiving = CollectionService:GetTagged("ReceivingArea")[1]
-	unpackTable = CollectionService:GetTagged("UnpackTable")[1]
-	updateTable()
 
 	-- Arrival buzzer at the receiving speaker.
 	local speaker = receiving and receiving:FindFirstChild("Speaker")
@@ -754,15 +786,6 @@ function DeliveryService.Start()
 		arrivalSound = ap
 	end
 
-	if unpackTable then
-		connectPrompt(unpackTable:FindFirstChild("TablePrompt", true), onTablePrompt)
-	end
-	for _, r in CollectionService:GetTagged("BoxRecycler") do
-		local prompt = r:FindFirstChild("RecyclePrompt", true)
-		connectPrompt(prompt, function(player)
-			onRecyclePrompt(prompt, player)
-		end)
-	end
 	for _, slotModel in CollectionService:GetTagged("StockShelfSlot") do
 		local prompt = slotModel:FindFirstChild("ShelfPrompt", true)
 		connectPrompt(prompt, function(player)
@@ -786,9 +809,6 @@ function DeliveryService.Start()
 		end
 		connectPrompt(m:FindFirstChild("PickPrompt", true), function(player)
 			onPickPrompt(rec, player)
-		end)
-		connectPrompt(m:FindFirstChild("OpenPrompt", true), function(player)
-			onOpenPrompt(rec, player)
 		end)
 	end)
 

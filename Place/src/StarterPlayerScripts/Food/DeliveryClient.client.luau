@@ -2,16 +2,18 @@
 -- Location: StarterPlayer > StarterPlayerScripts > Food > DeliveryClient
 --
 -- Phase 2, display only (the server decides everything):
---   * prompt text for delivery boxes, the unpacking table, shelf slots and
---     the cardboard recycler, from the same DeliveryConfig rules the server uses
---   * each box's status billboard (unopened / what's inside / empty)
---   * a small "Deliveries to put away" counter (hook for the future objective UI)
--- Uses Roblox ProximityPrompts: E / tap to pick up, place and stock shelves;
--- F (gamepad Y, or the second button on mobile) to open a box.
+--   * prompt text for delivery boxes and shelf slots, from the same
+--     DeliveryConfig rules the server uses
+--   * each box's status billboard (what's inside; a dropped box's countdown
+--     until it goes back to the receiving area)
+--   * a small "Deliveries to put away" counter
+-- Uses Roblox ProximityPrompts: E / tap to pick up and stock shelves.
+-- Space drops a carried box (FoodClient sends it; Update 1.1).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local FoodFolder = ReplicatedStorage:WaitForChild("Food")
 local DeliveryConfig = require(FoodFolder:WaitForChild("DeliveryConfig"))
@@ -80,32 +82,24 @@ local function refreshBox(m: Instance)
 	local box = DeliveryConfig.ReadBox(m)
 	local h = held()
 	local pick = m:FindFirstChild("PickPrompt", true) :: ProximityPrompt?
-	local open = m:FindFirstChild("OpenPrompt", true) :: ProximityPrompt?
 	if pick then
 		local _, text = DeliveryConfig.EvaluatePickup(box, h)
 		pick.ActionText = text
 		pick.ObjectText = "Delivery #" .. box.Id .. " (" .. box.Label .. ")"
 	end
-	if open then
-		local _, text = DeliveryConfig.EvaluateOpen(box, h)
-		-- Only show "Open" where it makes sense (unopened, on the table).
-		open.Enabled = box.State == "Unopened" and box.Location == "Unpacking"
-		open.ActionText = text
-		open.ObjectText = "Delivery #" .. box.Id
-	end
 	local bb = m:FindFirstChild("StatusGui", true)
 	local label = bb and bb:FindFirstChild("Status")
 	if label then
-		if box.State == "Unopened" then
-			label.Text = "Unopened: " .. box.Label
+		local text = "Inside: " .. DeliveryConfig.Describe(box.Remaining)
+		local returnAt = m:GetAttribute("ReturnAt")
+		if box.Location == "Dropped" and returnAt then
+			local left = math.max(0, math.ceil(returnAt - Workspace:GetServerTimeNow()))
+			text ..= "\nReturns to receiving in " .. left .. "s"
 			label.TextColor3 = Color3.fromRGB(255, 210, 120)
-		elseif box.State == "Opened" then
-			label.Text = "Inside: " .. DeliveryConfig.Describe(box.Remaining)
-			label.TextColor3 = Color3.fromRGB(150, 210, 255)
 		else
-			label.Text = "Empty - flatten at the recycler"
-			label.TextColor3 = Color3.fromRGB(130, 220, 140)
+			label.TextColor3 = Color3.fromRGB(150, 210, 255)
 		end
+		label.Text = text
 	end
 end
 
@@ -119,23 +113,6 @@ local function refreshAll()
 		local prompt = slot:FindFirstChild("ShelfPrompt", true) :: ProximityPrompt?
 		if prompt then
 			local _, text = DeliveryConfig.EvaluateShelf(slot:GetAttribute("SupplyId"), h, carriedBox)
-			prompt.ActionText = text
-		end
-	end
-	for _, t in CollectionService:GetTagged("UnpackTable") do
-		local prompt = t:FindFirstChild("TablePrompt", true) :: ProximityPrompt?
-		if prompt then
-			local _, text = DeliveryConfig.EvaluateUnpackTable(t:GetAttribute("FreeSlots") or 0, h)
-			prompt.ActionText = text
-			-- Only while carrying a box: otherwise it would hide the prompts of
-			-- boxes already sitting on the table.
-			prompt.Enabled = h == "DeliveryBox"
-		end
-	end
-	for _, r in CollectionService:GetTagged("BoxRecycler") do
-		local prompt = r:FindFirstChild("RecyclePrompt", true) :: ProximityPrompt?
-		if prompt then
-			local _, text = DeliveryConfig.EvaluateRecycler(h, carriedBox)
 			prompt.ActionText = text
 		end
 	end
@@ -175,7 +152,7 @@ local function unwatch(inst: Instance)
 	end
 end
 
-for _, tag in { "DeliveryBox", "StockShelfSlot", "UnpackTable", "BoxRecycler" } do
+for _, tag in { "DeliveryBox", "StockShelfSlot" } do
 	for _, inst in CollectionService:GetTagged(tag) do
 		watch(inst)
 	end
@@ -185,3 +162,15 @@ end
 player:GetAttributeChangedSignal("HeldItem"):Connect(schedule)
 player:GetAttributeChangedSignal("HeldBoxId"):Connect(schedule)
 schedule()
+
+-- Dropped boxes count down once a second (only while one is on the floor).
+task.spawn(function()
+	while true do
+		task.wait(1)
+		for _, m in CollectionService:GetTagged("DeliveryBox") do
+			if m:GetAttribute("Location") == "Dropped" then
+				refreshBox(m)
+			end
+		end
+	end
+end)

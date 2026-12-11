@@ -11,6 +11,7 @@
 -- from MobileJoystick. Keyboard and touch feed the same move vector.
 
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
@@ -75,10 +76,13 @@ end
 
 -- Called once per frame before reading input.
 function InputController:Update()
+	-- "UIBlocking" (LocalPlayer attribute) is set by full-screen UI such as
+	-- the main menu, intro and tutorial: the cursor is freed for buttons.
 	local wantsLock = self._config.LockMouse
 		and self._mouseLockOverride
 		and not self:_isTouch()
 		and not GuiService.MenuIsOpen
+		and not Players.LocalPlayer:GetAttribute("UIBlocking")
 
 	if wantsLock then
 		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then

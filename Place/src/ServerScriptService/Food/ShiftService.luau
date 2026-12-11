@@ -21,8 +21,12 @@
 --   ShiftService.AddEarnings(amount)
 --   ShiftService.Fail(reason)
 --   ShiftService.PhaseChanged (BindableEvent: phase, day)
+--
+-- Phase 5: the shift no longer starts on its own. It waits ("Waiting")
+-- until a player presses PLAY on the main menu and finishes (or skips) the
+-- intro and tutorial; their client then fires Remotes.StartShift. After the
+-- last day is survived the shift goes back to "Waiting" (the main menu).
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local FoodFolder = ReplicatedStorage:WaitForChild("Food")
@@ -153,6 +157,18 @@ function ShiftService.EndDay()
 	end
 	if day >= cfg.Days then
 		setPhase("Survived")
+		-- Demo finished: clients show the thank-you screen, then the menu.
+		local token = runToken
+		task.delay(cfg.BackToMenuAfterWin or 8, function()
+			if token == runToken and phase == "Survived" then
+				day = 1
+				played = 0
+				dissatisfied = 0
+				earnings = 0
+				dayEarnings = 0
+				setPhase("Waiting")
+			end
+		end)
 		return
 	end
 	setPhase("DayComplete")
@@ -194,18 +210,35 @@ function ShiftService.DebugAdvance(seconds: number)
 	publish()
 end
 
--- Starts Day 1 when the first player is in.
+-- A fresh shift from Day 1 (only from the main menu, i.e. while Waiting).
+function ShiftService.NewShift(): boolean
+	if phase ~= "Waiting" then
+		return false
+	end
+	earnings = 0
+	startDay(1)
+	return true
+end
+
+-- Day 1 starts when a player's client says the intro / tutorial is done
+-- (Remotes.StartShift). Later players joining mid-shift just join in.
 function ShiftService.Start()
 	local ok, ds = pcall(require, script.Parent:WaitForChild("DeliveryService"))
 	if ok then
 		deliveryService = ds
 	end
 	publish()
-	task.spawn(function()
-		while #Players:GetPlayers() == 0 do
-			Players.PlayerAdded:Wait()
+	local remotes = FoodFolder:WaitForChild("Remotes")
+	local startRemote = remotes:FindFirstChild("StartShift") :: RemoteEvent
+	if not startRemote then
+		startRemote = Instance.new("RemoteEvent")
+		startRemote.Name = "StartShift"
+		startRemote.Parent = remotes
+	end
+	startRemote.OnServerEvent:Connect(function(player)
+		if player.Parent then
+			ShiftService.NewShift()
 		end
-		startDay(1)
 	end)
 end
 

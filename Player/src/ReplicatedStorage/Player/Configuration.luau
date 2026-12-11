@@ -24,7 +24,7 @@ local Configuration = {
 	-- Camera
 	--------------------------------------------------------------------
 	FieldOfView = 70,
-	EyeHeight = 1.5, -- studs above the HumanoidRootPart centre
+	EyeHeight = 2.6, -- studs above the HumanoidRootPart centre (adult eye level, about 5.7 studs off the floor)
 
 	MouseSensitivity = 0.18, -- degrees of rotation per pixel of mouse movement
 	MobileSensitivity = 0.3, -- degrees of rotation per pixel of touch drag

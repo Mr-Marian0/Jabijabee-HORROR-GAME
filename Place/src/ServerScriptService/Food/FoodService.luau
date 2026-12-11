@@ -2,17 +2,24 @@
 -- Location: ServerScriptService > Food > FoodService
 --
 -- Server-side owner of "what each player is carrying" and the public API that
--- future systems (customer orders, stockroom, Jabijabi) use.
+-- other systems (stations, throwing, customers, stockroom, Jabijabi) use.
+--
+-- Update 1.1: a player carries up to FoodConfig.MaxCarry (2) of the SAME item
+-- (a delivery box is always 1).
 --
 --   FoodService.GetHeldItem(player) -> itemId?
---   FoodService.SetHeldItem(player, itemId?)   -- validated against FoodConfig
---   FoodService.Feedback(player, text, kind)   -- toast on the player's screen
+--   FoodService.GetHeldCount(player) -> number        (0 when empty)
+--   FoodService.SetHeldItem(player, itemId?, count?)  -- validated against FoodConfig
+--   FoodService.CanAdd(player, itemId) -> bool        -- room for one more?
+--   FoodService.AddHeld(player, itemId) -> bool       -- picks up one more
+--   FoodService.TakeOne(player) -> itemId?            -- removes one from the hands
+--   FoodService.Feedback(player, text, kind)          -- toast on the player's screen
 --   FoodService.ItemPrepared   (BindableEvent: player, itemId, stationModel)
---   FoodService.ItemPackaged   (BindableEvent: player, itemId)
 --   FoodService.PassChanged    (BindableEvent: passModel, { itemId })
 --
--- The held item is mirrored to the player attribute "HeldItem" (read-only for
--- clients: the server overwrites it) and shown as a model in front of them.
+-- Mirrored to the player attributes "HeldItem" ("" when empty) and
+-- "HeldCount" (read-only for clients: the server overwrites them), and shown
+-- as models in front of the player.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,15 +31,17 @@ local FoodVisuals = require(FoodFolder:WaitForChild("FoodVisuals"))
 
 local FoodService = {}
 
-local held: { [Player]: string } = {}
-local visuals: { [Player]: Model } = {}
+local held: { [Player]: { item: string, count: number } } = {}
+local visuals: { [Player]: { Model } } = {}
 
 -- Where carried food sits relative to the HumanoidRootPart: low and to the
 -- right, far enough forward to be visible from the first-person camera.
+-- A second item sits beside the first.
 local CARRY_OFFSET = CFrame.new(1.0, 0.1, -2.4)
+local SECOND_OFFSET = CFrame.new(-0.75, 0, 0.1)
 
--- Remotes (server -> client only; nothing client -> server is needed because
--- every action goes through server-side ProximityPrompt.Triggered).
+-- Remotes. FoodFeedback: server -> client toasts. ThrowRequest (client ->
+-- server) is created here too and handled by ThrowService.
 local remotes = FoodFolder:FindFirstChild("Remotes")
 if not remotes then
 	remotes = Instance.new("Folder")
@@ -59,18 +68,16 @@ local function signal(name: string): BindableEvent
 	return e
 end
 FoodService.ItemPrepared = signal("ItemPrepared")
-FoodService.ItemPackaged = signal("ItemPackaged")
 FoodService.PassChanged = signal("PassChanged")
 
 local function clearVisual(player: Player)
-	local v = visuals[player]
-	if v then
+	for _, v in visuals[player] or {} do
 		v:Destroy()
-		visuals[player] = nil
 	end
+	visuals[player] = nil
 end
 
-local function attachVisual(player: Player, itemId: string?)
+local function attachVisual(player: Player, itemId: string?, count: number)
 	clearVisual(player)
 	if not itemId then
 		return
@@ -84,33 +91,71 @@ local function attachVisual(player: Player, itemId: string?)
 	if item and item.Category == "Box" then
 		return -- DeliveryService welds the real box model instead
 	end
-	local model = FoodVisuals.Make(itemId, false)
-	if not model then
-		return
+	local list = {}
+	for i = 1, count do
+		local model = FoodVisuals.Make(itemId, false)
+		if not model then
+			break
+		end
+		model.Name = player.Name
+		model:PivotTo(root.CFrame * CARRY_OFFSET * (if i == 2 then SECOND_OFFSET else CFrame.identity))
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = root
+		weld.Part1 = model.PrimaryPart
+		weld.Parent = model.PrimaryPart
+		-- Outside the character, so the first-person body hiding doesn't hide it.
+		model.Parent = carriedFolder
+		table.insert(list, model)
 	end
-	model.Name = player.Name
-	model:PivotTo(root.CFrame * CARRY_OFFSET)
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = root
-	weld.Part1 = model.PrimaryPart
-	weld.Parent = model.PrimaryPart
-	-- Outside the character, so the first-person body hiding doesn't hide it.
-	model.Parent = carriedFolder
-	visuals[player] = model
+	visuals[player] = list
 end
 
 function FoodService.GetHeldItem(player: Player): string?
-	return held[player]
+	local h = held[player]
+	return if h then h.item else nil
 end
 
-function FoodService.SetHeldItem(player: Player, itemId: string?)
+function FoodService.GetHeldCount(player: Player): number
+	local h = held[player]
+	return if h then h.count else 0
+end
+
+function FoodService.SetHeldItem(player: Player, itemId: string?, count: number?)
 	if itemId and not FoodConfig.GetItem(itemId) then
 		warn("[FoodService] unknown item", itemId)
 		return
 	end
-	held[player] = itemId
+	local n = if itemId then math.clamp(math.floor(count or 1), 1, FoodConfig.MaxStack(itemId)) else 0
+	held[player] = if itemId then { item = itemId, count = n } else nil
 	player:SetAttribute("HeldItem", itemId or "")
-	attachVisual(player, itemId)
+	player:SetAttribute("HeldCount", n)
+	attachVisual(player, itemId, n)
+end
+
+function FoodService.CanAdd(player: Player, itemId: string): boolean
+	return FoodConfig.CanStack(FoodService.GetHeldItem(player), FoodService.GetHeldCount(player), itemId)
+end
+
+function FoodService.AddHeld(player: Player, itemId: string): boolean
+	if not FoodService.CanAdd(player, itemId) then
+		return false
+	end
+	FoodService.SetHeldItem(player, itemId, FoodService.GetHeldCount(player) + 1)
+	return true
+end
+
+function FoodService.TakeOne(player: Player): string?
+	local h = held[player]
+	if not h then
+		return nil
+	end
+	local id = h.item
+	if h.count > 1 then
+		FoodService.SetHeldItem(player, id, h.count - 1)
+	else
+		FoodService.SetHeldItem(player, nil)
+	end
+	return id
 end
 
 function FoodService.Feedback(player: Player, text: string, kind: string?)
@@ -124,11 +169,10 @@ end
 
 local function onPlayerAdded(player: Player)
 	player:SetAttribute("HeldItem", "")
+	player:SetAttribute("HeldCount", 0)
 	player.CharacterAdded:Connect(function()
 		onCharacterAdded(player)
 	end)
-	-- Clients can't change server attributes for others, but they can set
-	-- their own locally; the server value always wins on the server.
 end
 
 for _, p in Players:GetPlayers() do

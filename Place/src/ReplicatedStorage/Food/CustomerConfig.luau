@@ -4,11 +4,11 @@
 -- Phase 3: every tunable number for customers, orders, payment and the shift
 -- clock, plus the rules shared by server (validation) and client (prompt text).
 --
--- Products are the Phase 1 FINISHED items (the ones that go on the Order Pass).
--- No new food is defined here; the spec's names map onto them:
---   Burger       -> BoxedJobiBurger
---   Fries        -> FriesCarton
---   FriedChicken -> BoxedCrispyChicken
+-- Products are the FINISHED items from FoodConfig (Update 1.1: no packaging,
+-- food is served as it comes off the plate / fryer / cola machine):
+--   Burger       -> JobiBurger
+--   Fries        -> FrenchFries
+--   FriedChicken -> CrispyChicken
 --   Coke         -> JobiCola
 
 local FoodConfig = require(script.Parent:WaitForChild("FoodConfig"))
@@ -19,9 +19,9 @@ local CustomerConfig = {}
 -- Products customers can order (order of this list = display order)
 --------------------------------------------------------------------------
 CustomerConfig.Products = {
-	{ Key = "Burger", Item = "BoxedJobiBurger", Short = "Burger", Price = 6 },
-	{ Key = "FriedChicken", Item = "BoxedCrispyChicken", Short = "Chicken", Price = 7 },
-	{ Key = "Fries", Item = "FriesCarton", Short = "Fries", Price = 3 },
+	{ Key = "Burger", Item = "JobiBurger", Short = "Burger", Price = 6 },
+	{ Key = "FriedChicken", Item = "CrispyChicken", Short = "Chicken", Price = 7 },
+	{ Key = "Fries", Item = "FrenchFries", Short = "Fries", Price = 3 },
 	{ Key = "Coke", Item = "JobiCola", Short = "Cola", Price = 2 },
 }
 CustomerConfig.ProductByItem = {}
@@ -90,11 +90,12 @@ CustomerConfig.Shift = {
 	DissatisfiedLimit = 3, -- this many unhappy customers = shift failed
 	BetweenDays = 10, -- pause after a day is survived
 	RestartAfterFail = 15, -- the failed day starts again after this
+	BackToMenuAfterWin = 8, -- after all days are survived, the shift resets to Waiting (main menu) after this
 	CheckStockPackagesAtEnd = true, -- DeliveryConfig.Objective threshold at day end
 }
 
 --------------------------------------------------------------------------
--- Encoding ("BoxedJobiBurger=1,FriesCarton=2"; attributes can't hold tables)
+-- Encoding ("JobiBurger=1,FrenchFries=2"; attributes can't hold tables)
 --------------------------------------------------------------------------
 function CustomerConfig.Encode(t: { [string]: number }): string
 	local keys = {}
@@ -163,10 +164,10 @@ function CustomerConfig.EvaluateTable(order, cash: number, held: string?): (stri
 		return nil, "Table", nil
 	end
 	if not held then
-		return nil, "Table", "Bring food from the Order Pass."
+		return nil, "Table", "Bring (or throw) the food they ordered."
 	end
 	if not CustomerConfig.ProductByItem[held] then
-		return nil, "Deliver", "Customers only take finished food from the pass (" .. FoodConfig.Name(held) .. " isn't)."
+		return nil, "Deliver", "Customers only take finished food (" .. FoodConfig.Name(held) .. " isn't)."
 	end
 	local missing = CustomerConfig.Missing(order.Required, order.Delivered)
 	if not missing[held] then
