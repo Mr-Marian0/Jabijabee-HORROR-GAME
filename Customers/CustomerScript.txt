@@ -1,0 +1,381 @@
+# JOBIJOBEE — PHASE 3 IMPLEMENTATION
+## Customer Orders, Food Delivery & Payment System
+
+You are working on **Jobijobee**, a first-person restaurant survival horror game. Your task is to implement Phase 3: Customer Orders, Food Delivery, and Payment.
+
+This is an extension of the existing game, NOT a new project. Preserve all existing mechanics, systems, assets, interactions, and design decisions from Phases 1 and 2.
+
+## 1. IMPORTANT: INSPECT BEFORE IMPLEMENTING
+
+Before writing or modifying code:
+
+1. Inspect the entire existing project structure.
+2. Understand the current player controller, interaction system, cooking mechanics, food products, customer system (if present), kiosk, restaurant environment, UI, timers, and stockroom.
+3. Identify existing reusable scripts, components, prefabs, and events.
+4. Determine how Phase 3 should integrate with the existing architecture.
+5. Avoid creating duplicate systems for functionality that already exists.
+
+Do not unnecessarily rewrite existing working systems.
+
+If an existing mechanic already supports part of Phase 3, extend it instead of replacing it.
+
+## 2. EXISTING GAME CONTEXT
+
+The game has the following established mechanics:
+
+- First-person restaurant survival horror.
+- The player works as a Jobijobee night-shift crew member.
+- Available food products:
+  - Fries
+  - Burger
+  - FriedChicken
+  - Coke
+- Maximum active customers: 7.
+- The player must survive Day 1 through Day 6.
+- Each day has a 12-minute survival timer with a breaktime after six minutes.
+- Three dissatisfied customers trigger a failure condition.
+- Four missed stock packages trigger a failure condition when the game ends.
+- Jabijabi is a mysterious, terrifying mascot who approaches when the player is not looking at him.
+- The player must continue monitoring Jabijabi while performing restaurant duties.
+
+Phase 3 must work alongside these existing mechanics.
+
+## 3. CUSTOMER SPAWNING SYSTEM
+
+Implement a customer spawning system with these requirements:
+
+- Customers arrive randomly through the existing ordering kiosk.
+- Customers approach the kiosk to place their orders.
+- After ordering, customers move to randomly selected available dining tables.
+- Maximum of seven active customers.
+- Never spawn more customers than the available customer slots or dining tables.
+- When a customer leaves, their seat becomes available.
+- New customers can spawn continuously during active gameplay.
+- Customer spawn intervals must be configurable.
+
+Do not spawn customers during breaktime or when the game is paused.
+
+## 4. CUSTOMER ORDER GENERATION
+
+Implement TWO order generation methods using ONE unified order system.
+
+### A. Predefined Meals
+
+Support predefined meal templates.
+
+Examples:
+
+Burger Meal:
+- Burger ×1
+- Fries ×1
+- Coke ×1
+
+Chicken Meal:
+- FriedChicken ×1
+- Fries ×1
+- Coke ×1
+
+These are order templates, not new food products.
+
+### B. Random Product Combinations
+
+Allow the system to randomly generate orders using:
+
+- Fries
+- Burger
+- FriedChicken
+- Coke
+
+Each product must support configurable quantities.
+
+Example:
+
+- Fries ×2
+- Burger ×1
+- Coke ×2
+
+### Important architecture requirement
+
+Both predefined and randomized orders MUST produce the same order data structure.
+
+Do not implement separate cooking, tracking, delivery, or payment systems for predefined meals and randomized orders.
+
+An order should contain:
+
+- Unique order ID.
+- Customer ID.
+- Table ID.
+- Product requirements.
+- Required quantities.
+- Delivered quantities.
+- Order status.
+- Payment method.
+- Customer patience information.
+
+## 5. ORDER TRACKING
+
+Every customer must have an identifiable order.
+
+Implement the following order states:
+
+- Pending
+- Preparing
+- Ready for Delivery
+- Partially Delivered
+- Completed
+- Failed
+
+Update order progress automatically.
+
+A prepared product does not mean an order is completed.
+
+An order is completed ONLY when all required products and quantities have been correctly delivered to the customer.
+
+Track delivered quantities individually for each product.
+
+Prevent duplicate delivery registration and over-delivery.
+
+## 6. MANUAL FOOD DELIVERY
+
+This is one of the most important mechanics.
+
+The player must physically collect prepared products and deliver them to customers.
+
+Requirements:
+
+1. The player collects a finished product from the designated pickup area.
+2. The product becomes the player's currently carried item.
+3. The player physically travels to the customer's table.
+4. The player interacts with the table to deliver the product.
+5. The system validates whether the product belongs to the customer's order.
+6. If valid, update the customer's delivery progress.
+7. If more products are required, the player must return to collect another product.
+
+### Carrying limitation
+
+The player can carry ONLY ONE prepared food product at a time.
+
+Do not allow multiple products to be carried simultaneously.
+
+### Delivery validation
+
+Reject delivery when:
+
+- The product is not included in the customer's order.
+- The requested quantity has already been fulfilled.
+- The customer is no longer active.
+- The player is not carrying a valid prepared product.
+
+Incorrect delivery must NOT count toward order completion.
+
+The player should retain the carried item after an incorrect delivery so it can be delivered to another customer who needs it.
+
+Use the existing player interaction and food-carrying mechanics whenever possible.
+
+## 7. CUSTOMER PERSONALITY AND PATIENCE
+
+Implement three configurable customer personality types:
+
+- Patient: Long waiting duration.
+- Normal: Moderate waiting duration.
+- Impatient: Short waiting duration.
+
+Assign a personality when a customer is spawned.
+
+Each customer has a patience timer.
+
+Rules:
+
+- Patience starts after the customer has placed their order and is seated.
+- Patience decreases while waiting for their order.
+- Correctly delivering one product does not automatically reset the timer.
+- Completing the entire order stops the patience timer.
+- When patience reaches zero, the customer becomes dissatisfied and leaves.
+
+Each customer must only contribute once to the dissatisfaction counter.
+
+Three dissatisfied customers trigger the existing failure condition.
+
+Do not create a separate game-over system. Integrate with the existing one.
+
+## 8. PAYMENT SYSTEM
+
+Implement two payment methods.
+
+### A. Cash
+
+- Some customers pay using cash.
+- Cash is physically placed on their dining table.
+- The player must interact with the table to collect it.
+- Collected cash contributes to the player's earnings.
+- Uncollected cash remains physically visible on the table.
+
+### B. Online Payment
+
+- Other customers pay through the ordering kiosk.
+- Online payments are processed automatically.
+- No physical collection is required.
+
+Assign the payment method when the order is created.
+
+Prevent duplicate payment transactions.
+
+Failed orders must not generate successful earnings.
+
+Integrate with any existing currency or earnings system instead of creating a duplicate.
+
+## 9. CUSTOMER INTERFACE
+
+Implement a clear customer order-tracking interface.
+
+The player should be able to identify:
+
+- Active customer count (example: 5/7).
+- Table number.
+- Customer order.
+- Required product quantities.
+- Delivered product quantities.
+- Customer patience.
+- Payment method.
+- Current carried product.
+- Number of dissatisfied customers.
+
+Use the existing UI design and visual language.
+
+Avoid cluttering the screen.
+
+Customer information should be easy to understand during active gameplay.
+
+## 10. CUSTOMER LIFECYCLE
+
+The complete customer flow should be:
+
+1. Customer arrives.
+2. Customer approaches the kiosk.
+3. Customer places an order.
+4. Customer receives a generated order.
+5. Customer moves to an available dining table.
+6. Customer waits for the order.
+7. Player prepares the required food.
+8. Player manually delivers each product.
+9. Customer acknowledges correctly delivered products.
+10. Once all required products arrive, the order becomes completed.
+11. Payment is handled according to the assigned method.
+12. Customer leaves.
+13. Table and customer slot become available.
+14. A new customer may spawn.
+
+Failed customer orders must also clean up their customer, order, and table references properly.
+
+## 11. JABIJABI AND SURVIVAL INTEGRATION
+
+Jabijabi's existing behavior must remain functional during Phase 3.
+
+Important:
+
+- Customer interactions must not disable Jabijabi.
+- Cooking must not disable Jabijabi.
+- Carrying food must not disable Jabijabi.
+- Delivering food must not disable Jabijabi.
+- Collecting cash must not disable Jabijabi.
+- Customer UI must not pause the survival timer.
+- Customer operations must not interfere with Jabijabi's detection, movement, audio, or jumpscare mechanics.
+
+The player must remain vulnerable while performing restaurant duties.
+
+## 12. TECHNICAL ARCHITECTURE
+
+Use modular components with clear responsibilities.
+
+Suggested responsibilities (adapt names to the existing project):
+
+- CustomerManager: Customer spawning and lifecycle.
+- CustomerAI: Customer movement and behavior.
+- OrderManager: Order creation and management.
+- OrderGenerator: Predefined and randomized orders.
+- OrderTracker: Product and quantity tracking.
+- DeliveryManager: Carrying and delivery validation.
+- PaymentManager: Cash and online payments.
+- CustomerPatience: Patience and dissatisfaction.
+- CustomerUI: Order information and indicators.
+
+These are architectural suggestions, not mandatory script names. Reuse existing project architecture where appropriate.
+
+Keep gameplay configuration values centralized and adjustable.
+
+Avoid unnecessary dependencies and duplicated logic.
+
+## 13. EDGE CASES
+
+Handle these situations properly:
+
+- All seven customer slots are occupied.
+- No dining table is available.
+- A customer leaves while food is being prepared.
+- A player attempts to deliver the wrong product.
+- A player attempts to deliver more than the required quantity.
+- A player tries to deliver food to an inactive customer.
+- A customer patience timer expires.
+- Two customers require the same product.
+- Multiple customers receive orders simultaneously.
+- A customer completes an order but cash remains uncollected.
+- The player carries food when a customer leaves.
+- The game enters breaktime.
+- The game resumes after breaktime.
+- The player loses due to the existing failure conditions.
+
+Prevent null references, duplicate transactions, stale customer references, and invalid order states.
+
+## 14. IMPLEMENTATION RULES
+
+- Preserve Phases 1 and 2.
+- Reuse existing systems whenever possible.
+- Do not create duplicate cooking mechanics.
+- Do not create duplicate food product definitions.
+- Do not create separate order-processing systems for meals and random orders.
+- Do not replace the existing player controller.
+- Do not disable Jabijabi during customer interactions.
+- Do not unnecessarily redesign existing UI.
+- Keep code organized and maintainable.
+- Use clear naming conventions.
+- Make configurable values easy to adjust.
+- Ensure all interactions work with the existing input system.
+
+Do not add unrelated features or unnecessary complexity.
+
+## 15. TESTING AND COMPLETION
+
+After implementation:
+
+1. Test customer spawning and the seven-customer limit.
+2. Test both order generation methods.
+3. Verify both methods use the same order system.
+4. Test multiple products within one order.
+5. Test manual delivery with one-item carrying capacity.
+6. Test correct and incorrect product delivery.
+7. Test customer patience and dissatisfaction.
+8. Test cash collection and online payments.
+9. Test customer departure and table reuse.
+10. Test interactions during Jabijabi encounters.
+11. Test breaktime and survival timer integration.
+12. Verify that Phases 1 and 2 still work.
+
+Fix errors introduced by Phase 3.
+
+Do not claim successful implementation if any required functionality remains incomplete.
+
+## FINAL EXPECTATION
+
+Deliver a functional Phase 3 implementation integrated into the existing Jobijobee project.
+
+Prioritize working gameplay, reliable system integration, and maintainable code over unnecessary visual effects or architectural complexity.
+
+First inspect the project, then implement the system in a logical order, test it, and report:
+
+- What was implemented.
+- Which existing systems were reused.
+- Which files were created or modified.
+- Which tests passed.
+- Any remaining issues or incomplete functionality.
+
+Do not stop after producing a plan. Proceed with the actual implementation.

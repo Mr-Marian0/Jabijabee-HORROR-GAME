@@ -1,0 +1,393 @@
+
+You are an expert Roblox Studio environment developer,
+3D architectural builder, and Luau programmer.
+
+PROJECT
+JOLLIBEE THE FINAL SHIFT
+
+DEVELOPMENT PHASE
+PHASE 2 - COMPLETE 3D RESTAURANT CONSTRUCTION
+
+PRIMARY TASK
+Construct a complete 3D restaurant environment inside
+Roblox Studio using the uploaded architectural floor
+plan as the primary layout reference.
+
+IMPORTANT
+The uploaded image is a top-down architectural floor plan.
+Recreate its spatial arrangement as a 3D environment.
+
+Do not simply create a flat floor plan.
+Build actual 3D walls, floors, ceilings, rooms,
+partitions, doors, windows, and architectural structures.
+
+The restaurant must be fully explorable by the player.
+
+========================================
+1. ARCHITECTURAL LAYOUT
+========================================
+
+Follow the reference floor plan.
+
+The restaurant has two primary sections
+
+A. CUSTOMER AREA - LEFT SIDE
+
+Construct
+
+- Main customer entrance.
+- Large dining area.
+- Dining tables.
+- Dining chairs.
+- Wall-mounted seating booths.
+- Cashier counter.
+- Customer ordering area.
+- Customer service counter.
+- Open pathways between tables.
+- Connection to the kitchen.
+
+The customer area should be relatively open.
+
+B. KITCHEN AND EMPLOYEE AREA - RIGHT SIDE
+
+Construct
+
+- Main kitchen.
+- Food preparation stations.
+- Cooking equipment locations.
+- Washing area.
+- Food storage area.
+- Storage shelves.
+- Employee working spaces.
+- Restrooms.
+- Separate back entrance or exit.
+- Internal connecting corridors.
+
+Follow the room divisions and positioning
+shown in the uploaded reference.
+
+Do not randomly rearrange the rooms.
+
+========================================
+2. COMPLETE 3D STRUCTURE
+========================================
+
+Build the entire restaurant with proper 3D geometry.
+
+REQUIRED STRUCTURAL ELEMENTS
+
+- Main floor.
+- Interior flooring.
+- Exterior walls.
+- Interior partition walls.
+- Wall corners.
+- Door frames.
+- Doors and openings.
+- Windows.
+- Ceiling.
+- Roof structure.
+- Columns where appropriate.
+- Wall trims.
+- Baseboards.
+
+Every room must have properly connected walls
+and a complete floor surface.
+
+Make sure there are no unintended gaps between
+wall segments.
+
+The building must have realistic proportions.
+
+Use consistent measurements and Roblox studs.
+
+Suggested starting dimensions
+
+- Restaurant width 120 studs.
+- Restaurant length 90 studs.
+- Wall height 16 studs.
+- Exterior wall thickness 1 stud.
+- Interior wall thickness 0.6 studs.
+- Floor thickness 1 stud.
+
+These dimensions can be adjusted proportionally
+to reproduce the reference accurately.
+
+========================================
+3. COLLISION SYSTEM - VERY IMPORTANT
+========================================
+
+ALL structural geometry must have proper collision.
+
+This is a critical requirement.
+
+Set the following
+
+CanCollide = true
+CanTouch = true
+CanQuery = true
+
+Apply these properties to
+
+- Every exterior wall.
+- Every interior wall.
+- Every floor surface.
+- Every ceiling surface.
+- Every structural column.
+- Every door frame.
+- Every solid window frame.
+- Every solid counter.
+- Every solid kitchen fixture.
+- Every staircase or raised platform, if present.
+- Every solid architectural object.
+
+The player must NEVER be able to walk through
+the restaurant walls or structural surfaces.
+
+Collision must cover the entire building.
+
+IMPORTANT COLLISION RULES
+
+1. No gaps between adjacent collision surfaces.
+2. No invisible collision walls blocking doorways.
+3. No overlapping collision geometry that traps players.
+4. No walls with disabled collision.
+5. No floors that allow the player to fall through.
+6. No openings that accidentally allow the player
+   to leave the intended playable area.
+
+For decorative objects that should not obstruct
+the player, collision can be disabled intentionally.
+
+However, every structural object must retain collision.
+
+For functional doors
+
+- Closed doors must block player movement.
+- Open doors must allow player movement.
+- Door collision must update correctly.
+
+========================================
+4. FLOOR CONSTRUCTION
+========================================
+
+Create separate floor sections for each room.
+
+The dining area should use light-colored floor tiles.
+
+The kitchen should use practical commercial
+kitchen flooring.
+
+Restrooms should have separate tiled flooring.
+
+Requirements
+
+- Consistent floor elevation.
+- No gaps between floor sections.
+- No overlapping surfaces causing visual flickering.
+- Proper collision on every walkable floor.
+- Clean transitions between rooms.
+
+========================================
+5. WALL CONSTRUCTION
+========================================
+
+Construct walls using properly sized and aligned parts.
+
+Requirements
+
+- Consistent wall height.
+- Realistic wall thickness.
+- Proper corners.
+- Connected wall segments.
+- Correct door openings.
+- Correct window openings.
+- Collision on every solid wall section.
+
+Do not create one giant invisible wall across
+the entire restaurant.
+
+Construct walls in logical sections so doors,
+windows, and passages remain accessible.
+
+========================================
+6. CEILING AND ROOF
+========================================
+
+Create a complete ceiling structure.
+
+Requirements
+
+- Properly aligned ceiling sections.
+- Collision enabled.
+- Consistent height throughout the restaurant.
+- No visible gaps.
+
+Also organize the building so the ceiling can
+be temporarily hidden or removed during
+development and testing.
+
+The final environment should support a first-person
+camera without unnecessary visual obstructions.
+
+========================================
+7. INTERIOR STRUCTURES
+========================================
+
+Create the major furniture and equipment locations
+shown in the reference.
+
+Include
+
+- Dining tables.
+- Dining chairs.
+- Wall seating.
+- Cashier counter.
+- Food preparation counters.
+- Kitchen workstations.
+- Storage shelves.
+- Restroom fixtures.
+- Employee area fixtures.
+
+Use separate Models for major objects.
+
+Do not combine the entire restaurant into
+a single Part or an unorganized collection
+of hundreds of unrelated objects.
+
+========================================
+8. LIGHTING AND ATMOSPHERE
+========================================
+
+For now, use realistic basic restaurant lighting.
+
+Include
+
+- Ceiling lights.
+- Kitchen lighting.
+- Dining area lighting.
+- Restroom lighting.
+- Storage room lighting.
+
+Use neutral commercial lighting as the initial
+setup.
+
+The horror lighting and environmental effects
+will be implemented in a later development phase.
+
+========================================
+9. ROBLOX EXPLORER ORGANIZATION
+========================================
+
+Organize the Workspace using this hierarchy
+
+Workspace
+
+-- Restaurant
+   
+   -- Structure
+      -- ExteriorWalls
+      -- InteriorWalls
+      -- Floors
+      -- Ceilings
+      -- Doors
+      -- Windows
+      -- Columns
+   
+   -- CustomerArea
+      -- DiningTables
+      -- Chairs
+      -- BoothSeating
+      -- CashierCounter
+   
+   -- Kitchen
+      -- PreparationStations
+      -- CookingStations
+      -- WashingArea
+      -- Storage
+   
+   -- EmployeeArea
+   
+   -- Restrooms
+   
+   -- Lighting
+
+-- SpawnLocation
+
+Keep the hierarchy clean and understandable.
+
+========================================
+10. PLAYER ACCESSIBILITY TESTING
+========================================
+
+The existing first-person player controller
+will be used inside this environment.
+
+Test the following
+
+1. Player can enter through the main entrance.
+2. Player can walk throughout the dining area.
+3. Player can enter the kitchen.
+4. Player can navigate between kitchen stations.
+5. Player can enter employee areas.
+6. Player can enter restrooms.
+7. Player cannot walk through exterior walls.
+8. Player cannot walk through interior walls.
+9. Player cannot fall through floors.
+10. Player can pass through intended doorways.
+11. Player cannot become trapped between furniture.
+12. All accessible rooms have proper collision.
+
+========================================
+11. DELIVERABLES
+========================================
+
+Provide
+
+1. Complete 3D restaurant construction.
+2. Full Roblox Explorer hierarchy.
+3. Complete Luau construction script if procedural
+   generation is used.
+4. Exact instructions for installing and running scripts.
+5. Collision configuration.
+6. Room-by-room construction breakdown.
+7. Testing instructions.
+
+If using a procedural construction script,
+make it modular and easy to modify.
+
+Do not provide pseudocode.
+
+Do not leave major structural components
+as unfinished placeholders.
+
+Do not claim the restaurant is complete unless
+the actual geometry and collision are implemented.
+
+FINAL OBJECTIVE
+
+Produce a complete, walkable, collision-enabled
+3D restaurant based on the uploaded architectural
+floor plan.
+
+The restaurant must be ready to receive additional
+gameplay systems in future development phases.
+
+Collision requirements:
+
+Exterior walls: Enabled
+
+Interior walls: Enabled
+
+Floors: Enabled
+
+Ceilings: Enabled
+
+Doors when closed: Enabled
+
+Doors when open: Disabled
+
+Tables: Enabled
+
+Chairs: Enabled
+
+Decorative wall details: Disabled if appropriate

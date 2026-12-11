@@ -1,0 +1,250 @@
+
+You are an expert Roblox Studio developer specializing in Luau,
+character controllers, first-person camera systems, and mobile
+game controls.
+
+PROJECT:
+JOLLIBEE: THE FINAL SHIFT
+
+TASK:
+Create a complete, functional, and customizable first-person
+player movement system for a single-player survival horror game.
+
+The system must support both PC and mobile devices.
+
+IMPORTANT:
+Do not create the entire horror game yet.
+Focus exclusively on the player character, movement, camera,
+and input controls.
+
+========================================
+1. PLAYER CHARACTER
+========================================
+
+Create a fully functional player character using Roblox's
+character system.
+
+Requirements:
+
+- Use Roblox Humanoid and HumanoidRootPart.
+- Support character spawning and respawning.
+- Make the character properly movable.
+- Configure appropriate movement properties.
+- Prevent unwanted character rotation conflicts with
+  the first-person camera.
+- Hide the local character's head and body parts from
+  the first-person camera when necessary.
+- Ensure the character does not disappear for other
+  systems that may be added later.
+- Prevent the camera from clipping through the character.
+
+The player should feel grounded and natural.
+
+========================================
+2. FIRST-PERSON CAMERA
+========================================
+
+Create a fully functional first-person camera.
+
+Requirements:
+
+- Camera follows the player's character.
+- Camera is positioned at the character's eye level.
+- Support horizontal and vertical camera rotation.
+- Prevent the camera from rotating beyond reasonable
+  vertical limits.
+- Smooth camera movement without excessive delay.
+- Prevent camera jitter.
+- Handle character respawning correctly.
+- Prevent camera clipping through nearby geometry
+  where practical.
+
+PC CONTROLS:
+- Mouse movement controls camera direction.
+- Mouse sensitivity must be configurable.
+- Support mouse locking in first-person mode.
+
+MOBILE CONTROLS:
+- Touch and drag on the right side of the screen
+  to control camera direction.
+- Camera movement must feel smooth and responsive.
+- Do not interfere with the movement joystick.
+
+========================================
+3. MOBILE ANALOG MOVEMENT
+========================================
+
+Create a custom mobile movement joystick.
+
+Requirements:
+
+- Display a circular analog joystick on the lower-left
+  portion of the screen.
+- Include an outer circular base.
+- Include an inner movable joystick knob.
+- Allow movement in all directions.
+- Support forward, backward, left, and right movement.
+- Support diagonal movement.
+- Normalize movement vectors to prevent diagonal
+  movement from being faster.
+- Make the joystick responsive to touch input.
+- Return the joystick knob to the center when released.
+- Ensure the joystick does not interfere with camera
+  controls on the right side of the screen.
+
+The joystick must be visually clean and suitable
+for a realistic horror game.
+
+========================================
+4. PC MOVEMENT CONTROLS
+========================================
+
+Implement standard keyboard controls:
+
+W = Move forward
+A = Move left
+S = Move backward
+D = Move right
+
+Space = Jump (configurable)
+
+Mouse = Camera movement
+
+The keyboard and mobile controls must use the same
+underlying movement system.
+
+========================================
+5. MOVEMENT BEHAVIOR
+========================================
+
+Implement:
+
+- Walking
+- Natural acceleration and deceleration
+- Smooth directional movement
+- Configurable walking speed
+- Configurable jump power
+- Proper ground detection
+- Consistent movement in different directions
+
+Initial configuration:
+
+WalkSpeed: 10
+JumpEnabled: false
+MouseSensitivity: Configurable
+MobileSensitivity: Configurable
+
+The movement system should be suitable for a
+slow-paced first-person horror game.
+
+========================================
+6. USER INTERFACE
+========================================
+
+Create a minimal mobile control interface.
+
+Include:
+
+- Analog movement joystick on the bottom-left.
+- Camera-look area on the right side.
+- Appropriate touch interaction.
+- Responsive scaling for different screen sizes.
+- Clean, subtle visual design.
+- No unnecessary buttons or decorative elements.
+
+The interface must not cover important gameplay
+areas more than necessary.
+
+========================================
+7. TECHNICAL REQUIREMENTS
+========================================
+
+Use clean, modular Luau code.
+
+Separate responsibilities where appropriate:
+
+- CharacterController
+- CameraController
+- MobileJoystick
+- InputController
+- Configuration
+
+Use LocalScripts for client-side input and camera
+operations.
+
+Use appropriate ModuleScripts for reusable logic.
+
+Use Roblox services correctly.
+
+Avoid deprecated APIs.
+
+Avoid unnecessary RunService connections.
+
+Clean up event connections when the character
+respawns or the system is destroyed.
+
+Ensure all controls work together without
+conflicting inputs.
+
+========================================
+8. TESTING REQUIREMENTS
+========================================
+
+Test and verify:
+
+1. Player can move forward, backward, left, and right.
+2. Player can move diagonally without speed exploits.
+3. Camera follows the player correctly.
+4. Mouse camera movement works on PC.
+5. Mobile camera dragging works.
+6. Mobile joystick works in all directions.
+7. Camera and joystick inputs do not conflict.
+8. Character respawning does not break controls.
+9. Movement remains responsive at different frame rates.
+10. The system works on different mobile screen sizes.
+
+========================================
+9. DELIVERABLES
+========================================
+
+Provide:
+
+1. Complete Roblox Explorer hierarchy.
+2. Every required Script, LocalScript, and ModuleScript.
+3. Complete Luau source code for every file.
+4. Exact instructions on where to place each script.
+5. Roblox Studio configuration instructions.
+6. Testing instructions for PC and mobile.
+7. Explanation of how each component works.
+
+Do not provide pseudocode or incomplete placeholders.
+
+Do not omit required scripts.
+
+Do not assume scripts exist unless you provide them.
+
+The result must be a working player controller,
+not just a conceptual example.
+
+Before finishing, review the scripts for API errors,
+input conflicts, camera issues, and respawn problems.
+
+Initial player settings:
+
+Walk speed: 10
+
+Jumping: Disabled
+
+Camera mode: First person
+
+Camera sensitivity: Configurable
+
+Joystick opacity: 60%
+
+Movement: Analog
+
+Camera rotation: 360° horizontal
+
+Vertical camera limit: Configurable
+
+
